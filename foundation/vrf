@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Read-only research CLI. Usage: ./foundation/vrf --help
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "${HERE}/.." && pwd)"
+if [[ -x "${ROOT}/.venv/bin/python" ]]; then
+  PY="${ROOT}/.venv/bin/python"
+elif command -v python3 >/dev/null 2>&1; then
+  PY="python3"
+else
+  echo "error: python3 not found / 找不到 python3" >&2
+  exit 1
+fi
+if ! "${PY}" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+  echo "error: Python >= 3.11 required / 需要 Python 3.11 或更高" >&2
+  exit 1
+fi
+export PYTHONPATH="${HERE}/src${PYTHONPATH:+:${PYTHONPATH}}"
+exec "${PY}" -m vr_foundation "$@"
