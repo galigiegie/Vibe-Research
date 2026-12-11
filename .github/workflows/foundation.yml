@@ -1,0 +1,32 @@
+name: Foundation
+
+# Fork-local. Upstream Vibe-Research does not have this workflow.
+# Offline tests only: foundation tests must not open a socket.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install test tools
+        run: python -m pip install pytest mypy==2.4.0
+      - name: Offline tests
+        working-directory: foundation
+        run: python -m pytest -q
+      - name: Type check
+        working-directory: foundation
+        run: python -m mypy src
