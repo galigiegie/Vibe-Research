@@ -147,8 +147,8 @@ test("缺口:同一项只留更要紧的那类;名字用注册表中文名 / 内
   try {
     const out = await shareCard(r.ctx, { run_id: "r1" });
     assert.deepEqual(out.gaps.map((g) => [g.operation, g.kind, g.label]), [
-      ["em_stock_info", "source_failed", "东财个股基本面"],
-      ["sw_industry", "source_failed", "申万行业分类"],
+      ["em_stock_info", "source_failed", "em_stock_info"],
+      ["sw_industry", "source_failed", "sw_industry"],
       ["constructor", "source_partial", "constructor"],
       ["控股股东质押比例无法量化", "upstream_missing", "其他"],
       ["quarterize", "insufficient_periods", "单季拆分"],
@@ -183,7 +183,8 @@ test("卡片会被转发:名称、缺口名过不了产出红线就不放;阶段
     const out = await shareCard(r.ctx, { run_id: "r1" });
     assert.equal(out.name, null);
     assert.deepEqual([out.counts.stages_done, out.counts.stages_total], [2, 2]);
-    assert.deepEqual(out.gaps.map((g) => [g.operation, g.label]), [["em_stock_info", "其他"], ["sw_industry", "申万行业分类"], ["industry-chain", "产业链核对"]], "只读了 profile 阶段");
+    assert.deepEqual(out.gaps.map((g) => [g.operation, g.label]), [["em_stock_info", "em_stock_info"], ["sw_industry", "sw_industry"], ["industry-chain", "产业链核对"]], "只读了 profile 阶段");
+    assert.deepEqual(mergeGaps([{ gaps: [{ operation: "em_stock_info", reason_code: "source_failed" }] }], { em_stock_info: "建议买入" }).map((g) => g.label), ["其他"]);
   } finally { r.done(); }
 });
 

@@ -227,16 +227,16 @@ test("doctor:假 exec + 假 Agent 探测 → 全绿;没有可用大脑 → warn;
   assert.equal(bb.ai_default.status, "fail"); assert.match(bb.ai_default.detail, /登录状态检测失败/);
 
   // ⑤ Python 导入失败 → fail + pip 提示;calc skip;退出码 3
-  const badPy: Exec = (cmd, args) => args[0] === "-c" ? { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'akshare'" } : good(cmd, args);
+  const badPy: Exec = (cmd, args) => args[0] === "-c" ? { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'requests'" } : good(cmd, args);
   const f = await doctor(claudeEnv, { exec: badPy });
   const fb = byId(f);
   assert.equal(fb.python.status, "fail"); assert.match(fb.python.fix ?? "", /pip install -r/); assert.equal(fb.calc.status, "skip"); assert.equal(f.exit_code, 3);
-  // 安装清单与体检都必须覆盖已注册的 mootdx 源，不能“初始化正常、五个端点全缺包”。
   const requirements = fs.readFileSync(path.join(REPO, ".agents/skills/data-access/scripts/requirements.txt"), "utf8");
-  assert.match(requirements, /^mootdx==0\.11\.7$/m);
-  const noMootdx: Exec = (cmd, args) => args[0] === "-c" && String(args[1]).includes("mootdx")
-    ? { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'mootdx'" } : good(cmd, args);
-  assert.equal((await doctor(claudeEnv, { exec: noMootdx })).checks.find(c => c.id === "python")?.status, "fail");
+  assert.match(requirements, /^requests>=/m);
+  assert.doesNotMatch(requirements, /mootdx|baostock|akshare/);
+  const noRequests: Exec = (cmd, args) => args[0] === "-c" && String(args[1]).includes("requests")
+    ? { status: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'requests'" } : good(cmd, args);
+  assert.equal((await doctor(claudeEnv, { exec: noRequests })).checks.find(c => c.id === "python")?.status, "fail");
   // 产品声明 Python ≥ 3.11:3.10 即使取数依赖都能导入,也不能标成可用
   const oldPy: Exec = (cmd, args) => args[0] === "-c" ? { status: 0, stdout: "3.10.14\n", stderr: "" } : good(cmd, args);
   const old = await doctor(claudeEnv, { exec: oldPy });

@@ -16,7 +16,6 @@
  */
 import { localClock } from "../notify.ts";
 import { fetchEndpoint, runTool, ServiceError, type FetchResult, type ServiceContext } from "../service.ts";
-import { boardOf, klineBars } from "./abnormal.ts";
 import { readRawDoc } from "./candidates.ts";
 import { failedNote } from "./schedule.ts";
 
@@ -69,7 +68,6 @@ const LOOKBACK = 4;
 /** 财报日、预期、预告一天里很少变:缓存 6 小时;日 K 盘中会变:10 分钟 */
 const SLOW_MAX_AGE_MS = 6 * 3600 * 1000;
 const KLINE_MAX_AGE_MS = 10 * 60 * 1000;
-const CN_KLINE_COUNT = 500;
 const NET_PROFIT = "归属于上市公司股东的净利润";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}/;
@@ -253,61 +251,8 @@ export async function earningsBrief(ctx: ServiceContext, query: Record<string, s
 
   if (/^\d{6}$/.test(symbol)) {
     market = "CN";
-    sources = ["东财预约披露表", "同花顺一致预期", "东财业绩预告", "季报累计归母净利", "腾讯前复权日 K"];
-    const today = localClock(now, EXCHANGE.CN.tz).day;
-    const bse = boardOf(symbol) === "bse";
-    if (bse) gap("北交所:腾讯日 K 不支持,财报后的涨跌没算");
-    const [disc, est, fc, kl] = await Promise.all([
-      get("预约披露日", "next_disclosure", undefined, SLOW_MAX_AGE_MS),
-      get("一致预期", "fetch_estimates", undefined, SLOW_MAX_AGE_MS),
-      get("业绩预告", "earnings_forecast", undefined, SLOW_MAX_AGE_MS),
-      bse ? Promise.resolve(null) : get("日 K", "tx_kline", { count: CN_KLINE_COUNT }, KLINE_MAX_AGE_MS),
-    ]);
-    const appoint = disc ? parseAppoint(readRawDoc(ctx, disc.out_dir, rawRefOf(disc))) : [];
-    if (disc && !appoint.length) gap("预约披露表的原始文件读不到,财报日没列");
-    const published = appoint.filter((a) => a.actual);
-    const latestPeriod = published[0]?.period ?? "";
-    const next = appoint.filter((a) => !a.actual && a.appoint && a.period > latestPeriod).sort((a, b) => a.period.localeCompare(b.period))[0];
-    if (next?.appoint) {
-      const days = daysBetween(today, next.appoint);
-      upcoming = {
-        period: next.period, label: next.label, date: next.appoint, days,
-        note: [
-          "东财预约披露日,公司可以改期,以交易所公告为准",
-          next.first && next.first !== next.appoint ? `首次预约 ${next.first},已改期` : next.changed ? "预约日改过" : "",
-          days < 0 ? "预约日已过,还没看到实际披露" : "",
-        ].filter(Boolean).join(";"),
-      };
-    } else if (disc && appoint.length) gap("下一期的预约披露日还没公布");
-    events = published.slice(0, 8).map((a) => ({ id: a.label, period: a.period, date: a.actual!, published: a.actual!, timing: "before_open" as Timing }));
-
-    // 一致预期是全年的(FY),不是这一季的
-    // 下一期预约日还没公布时按已披露的最新一期推:年报出了算下一年,否则还是这一年(不能用今天的年份:1–4 月年报还没出)
-    const fy = upcoming?.period ? upcoming.period.slice(0, 4)
-      : latestPeriod ? String(Number(latestPeriod.slice(0, 4)) + (latestPeriod.endsWith("-12-31") ? 1 : 0))
-      : today.slice(0, 4);
-    const pick = (field: string) => fin(evsOf(est).find((e) => e.field === field && e.period === `FY${fy}`)?.value);
-    const mean = pick("eps_consensus_mean");
-    if (est && mean === null) gap(`同花顺没有 FY${fy} 的一致预期`);
-    if (mean !== null) {
-      consensus = { label: `FY${fy} 全年每股收益一致预期(全年的,不是这一季的)`, unit: "元/股", mean, low: pick("eps_consensus_min"), high: pick("eps_consensus_max"), count: pick("eps_analyst_count"), dispersion: null, revenue_mean: null };
-    }
-
-    const forecasts = fc ? parseForecasts(readRawDoc(ctx, fc.out_dir, rawRefOf(fc, "raw/extracted_"))) : new Map<string, ForecastRow>();
-    const upFc = upcoming?.period ? forecasts.get(upcoming.period) : undefined;
-    if (upFc) forecast = upFc;
-    // 过去几期有业绩预告的:实际归母净利 vs 预告区间(只在有预告时取季报)
-    const withFc = events.filter((e) => { const f = forecasts.get(e.period); return f && f.lower !== null && f.upper !== null; });
-    if (withFc.length) {
-      const fr = await get("季报累计归母净利", "fetch_financials", undefined, SLOW_MAX_AGE_MS);
-      for (const e of withFc) {
-        const f = forecasts.get(e.period)!;
-        const actual = fin(evsOf(fr).find((x) => x.field === "net_profit_parent_cum" && x.period === e.period)?.value);
-        if (actual === null) { if (fr) gap(`${e.id} 的实际归母净利没取到,和业绩预告没比`); continue; }
-        surpriseIn.set(e.id, { basis: "forecast", unit: "元", args: { actual, low: Math.min(f.lower!, f.upper!), high: Math.max(f.lower!, f.upper!), unit: "元" } });
-      }
-    }
-    bars = kl ? klineBars(ctx, kl.envelope, kl.out_dir) : [];
+    sources = [];
+    gap("A 股财报（预约披露、一致预期、业绩预告）不在这套工作台里");
   } else {
     sources = ["Yahoo 分析师预期与历史财报", "Yahoo 复权日 K"];
     const [ya, kl] = await Promise.all([

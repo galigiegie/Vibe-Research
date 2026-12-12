@@ -7,8 +7,28 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { FINANCE_PLUGIN } from "../src/finance/plugin.ts";
-import { registerPlugin, resetPlugin, type Plugin, type PageQueryDef } from "../src/plugin.ts";
+import { calendarFromEnvelope, liveSession, realtimeMatchesReviewDay, resolveSession } from "../src/finance/session.ts";
+import { registerPlugin, resetPlugin, type Plugin, type PageContextDef, type PageQueryDef } from "../src/plugin.ts";
 import { ServiceError, pageQuery, type FetchResult, type ServiceContext } from "../src/service.ts";
+
+/** 看法解析仍由 session.ts 负责;产品页不再挂 A 股交易日历,这条测试自己带一份上下文。 */
+const PAGE_CONTEXT: PageContextDef = {
+  endpoint: "fetch_trade_calendar",
+  symbol: "300308",
+  unavailable: "拿不到交易日历,无法确定该看哪一天",
+  modes: ["live"],
+  resolve: (envelope, mode) => {
+    const facts = calendarFromEnvelope(envelope as never);
+    if (!facts) return null;
+    const base = resolveSession(facts);
+    const s = mode === "live" ? liveSession(base) : { ...base, live: false };
+    const compact = s.review_date ? s.review_date.replace(/-/g, "") : s.review_date;
+    return {
+      values: { ...s, live_available: base.intraday, realtime_matches_review_day: realtimeMatchesReviewDay(s) },
+      inject: { date: s.review_date, date_compact: compact },
+    };
+  },
+};
 
 const QUERIES: Record<string, PageQueryDef> = {
   t: {
@@ -21,7 +41,7 @@ const QUERIES: Record<string, PageQueryDef> = {
   plain: { title: "无上下文页", intent: "不解析上下文", blocks: [{ id: "x", title: "x", endpoint: "em_market_breadth" }] },
 };
 
-const use = (over: Partial<Plugin> = {}) => { resetPlugin(); registerPlugin({ ...FINANCE_PLUGIN, pageQueries: QUERIES, ...over }); };
+const use = (over: Partial<Plugin> = {}) => { resetPlugin(); registerPlugin({ ...FINANCE_PLUGIN, pageQueries: QUERIES, pageContext: PAGE_CONTEXT, ...over }); };
 after(() => { resetPlugin(); registerPlugin(FINANCE_PLUGIN); });
 
 const CAL = (phase: string) => ({
@@ -148,7 +168,8 @@ test("注册期:备源不许与 injectContext / userArgs 同用;modes 形状要�
   assert.throws(() => registerPlugin(withBlock({ fallback: { endpoint: "sina_turnover_rank" } })), /note|required/);
   for (const modes of [[], ["Live"], ["live", "live"], "live"]) {
     resetPlugin();
-    assert.throws(() => registerPlugin({ ...FINANCE_PLUGIN, pageContext: { ...FINANCE_PLUGIN.pageContext!, modes: modes as never } }), /modes/);
+    const baseCtx = FINANCE_PLUGIN.pageContext ?? { endpoint: "macro_calendar", symbol: "MARKET", unavailable: "没有上下文", resolve: () => ({ values: {}, inject: {} }), modes: ["live"] as const };
+    assert.throws(() => registerPlugin({ ...FINANCE_PLUGIN, pageContext: { ...baseCtx, modes: modes as never } }), /modes/);
   }
   resetPlugin();
   assert.doesNotThrow(() => registerPlugin(withBlock({ fallback: fb })));

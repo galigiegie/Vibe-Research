@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { TrendingUp, FileText, Newspaper, Rss, RefreshCw, Loader2, ExternalLink, AlertCircle, Sparkles, Lightbulb, Star } from "lucide-react";
+import { TrendingUp, Rss, RefreshCw, Loader2, ExternalLink, AlertCircle, Sparkles, Lightbulb } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { noRemoteImages } from "../../../core/ai/noRemoteImages";
@@ -10,19 +10,15 @@ import { useArchiveThenRefresh } from "../../../core/data/useArchiveThenRefresh"
 import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
-import { api, ApiError, type RadarData, type Industry, type Announcement, type NewsItem, type MacroProbability, type MacroProbItem } from "@/lib/api";
+import { api, ApiError, type RadarData, type Industry, type MacroProbability, type MacroProbItem } from "@/lib/api";
 import { displayedHeadlineTranslation, hasChinese, headlineNeedsTranslation, loadHeadlineTranslationCache, saveHeadlineTranslationCache, splitHeadlineBatches } from "@/lib/headlineTranslation";
 import { storageObject } from "@/lib/storage";
-import { allFailedMessage, gatherWatchFeed } from "@/lib/watchFeed";
-import { loadWatch } from "@/lib/watchlist";
 import { hasLlm, chatStream, translateHeadlineBatch } from "@/lib/llm";
 import { cn } from "@/lib/utils";
 
 // 顺序即侧栏子栏目顺序（Layout 的 INTEL_LINKS 与此一致）
 const TABS = [
   { key: "investment-news", label: "Investment News", icon: Rss, integrated: true, desc: "12 赛道全球公开 RSS 资讯（集成自 investment-news 仓库）" },
-  { key: "news", label: "公开新闻", icon: Newspaper, integrated: false, desc: "汇总关注列表里各个股的近期新闻（公开源）" },
-  { key: "filings", label: "A股公告", icon: FileText, integrated: false, desc: "汇总关注列表里各个股的近期公告（东财公开披露）" },
   { key: "events", label: "事件概率", icon: TrendingUp, integrated: true, desc: "全球宏观预期概率 —— 预测市场的公开定价（Polymarket / Kalshi），只读、免登录" },
 ];
 
@@ -314,206 +310,6 @@ function InvestmentNewsPanel() {
   );
 }
 
-// 关注股公告 / 新闻聚合：从本地关注列表取代码，复用个股接口批量拉取、按时间倒序合并。
-// 只做公开信息聚合，标的均为用户自己关注列表里的，不预置、不推荐。
-interface FeedRow { code: string; name: string; when: string; title: string; meta?: string; url?: string }
-/** rows = 取到的；failed = 这一轮没取到的代码（不能算成「没有资讯」） */
-interface Feed { rows: FeedRow[]; failed: string[] }
-const MAX_ROWS = 60;
-
-function WatchlistFeed({ kind }: { kind: "filings" | "news" }) {
-  const [codes, setCodes] = useState<string[]>(loadWatch);
-  const [depNote, setDepNote] = useState<string | null>(null);
-
-  // 打开先给存档、后台再刷：这里要按关注列表逐个拉，条数一多就是好几秒
-  const load = useCallback(async (doRefresh: boolean): Promise<Feed> => {
-    const cs = codes;
-    if (!cs.length) return { rows: [], failed: [] };
-    setDepNote(null);
-    {
-      // 股名（一次批量），失败则退回显示代码
-      const nameOf: Record<string, string> = {};
-      try {
-        const quotes = await api.quote(cs.join(","));
-        for (const c of cs) if (quotes[c]?.name) nameOf[c] = quotes[c].name;
-      } catch { /* 忽略：无股名不影响公告/新闻 */ }
-
-      const out: FeedRow[] = [];
-      let failed: string[];
-      if (kind === "filings") {
-        const g = await gatherWatchFeed<Announcement>(cs, (c) => api.announcements(c, doRefresh));
-        if (g.failed.length === cs.length) throw new Error(allFailedMessage(cs.length, "的公告", g.errors));
-        failed = g.failed;
-        for (const { code: c, items } of g.got)
-          for (const x of items)
-            out.push({ code: c, name: nameOf[c] || c, when: x.date, title: x.title.replace(/^[^:：]*[:：]/, ""), meta: x.type, url: x.url });
-      } else {
-        const g = await gatherWatchFeed<NewsItem>(cs, (c) => api.news(c, doRefresh));
-        const dep = g.errors.find((e): e is ApiError => e instanceof ApiError && e.status === 501);
-        if (dep && g.got.every((x) => !x.items.length)) { setDepNote(dep.message); return { rows: [], failed: [] }; }
-        if (g.failed.length === cs.length) throw new Error(allFailedMessage(cs.length, "的新闻", g.errors));
-        failed = g.failed;
-        for (const { code: c, items } of g.got)
-          for (const x of items)
-            out.push({ code: c, name: nameOf[c] || c, when: x.发布时间 || "", title: x.新闻标题 || "", url: x.新闻链接 });
-      }
-      // 按真实时间倒序：多新闻源的时间字符串格式不统一（有无秒/斜杠日期），字典序会排乱
-      const ts = (s: string) => {
-        const raw = (s || "").trim();
-        let t = Date.parse(raw);
-        if (Number.isNaN(t)) t = Date.parse(raw.replace(" ", "T"));
-        return Number.isNaN(t) ? 0 : t;
-      };
-      out.sort((p, q) => ts(q.when) - ts(p.when));
-      return { rows: out.slice(0, MAX_ROWS), failed };
-    }
-  }, [kind, codes]);
-
-  const { data, err, loading, refreshing, staleNote, refresh: rerun } =
-    useArchiveThenRefresh<Feed>(load, [kind, codes.join(",")]);
-  const rows = data?.rows ?? [];
-  const failed = data?.failed ?? [];
-  const what = kind === "filings" ? "公告" : "新闻";
-
-  // 刷新时顺便把关注列表重新读一遍（用户可能刚在别的页面加了自选）
-  const refresh = () => {
-    const cs = loadWatch();
-    if (cs.join(",") !== codes.join(",")) setCodes(cs);   // 变了 → deps 变 → 自动重来
-    else rerun();
-  };
-
-  if (!codes.length) {
-    return (
-      <div className="rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">
-        还没有关注股票。到<Link to="/daily-review" className="text-primary">「每日复盘」</Link>加自选（6 位代码），这里会汇总它们的{kind === "filings" ? "公告" : "新闻"}。
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Star className="h-3.5 w-3.5 text-primary/70" /> 关注 {codes.length} 只 · 共 {rows.length} 条{kind === "filings" ? "公告" : "新闻"}（近期）
-          {/* 🔴 先给存档、后台刷 ⇒ 得让人看得出现在这一屏是哪一份 */}
-          {refreshing && rows.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
-              <Loader2 className="h-3 w-3 animate-spin" /> 刷新中（下面是上次的存档）
-            </span>
-          )}
-          {loading && <span className="text-[11px]">正在取…（这一页还没有存档）</span>}
-          {staleNote && <span className="text-[11px] text-warning">{staleNote}</span>}
-        </span>
-        <button onClick={refresh} disabled={loading || refreshing}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground disabled:opacity-50">
-          {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-          {refreshing ? "拉取中…" : "刷新"}
-        </button>
-      </div>
-
-      {err && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
-        </div>
-      )}
-
-      {failed.length > 0 && (
-        <p className="mb-2 text-xs text-warning">另有 {failed.length} 只这次没取到{what}：{failed.join("、")}。下面的列表里不含它们，不代表它们没有{what}。</p>
-      )}
-
-      {depNote ? (
-        <p className="py-6 text-center text-xs text-warning">{depNote}（安装后新闻即可用）</p>
-      ) : loading && rows.length === 0 ? (
-        <p className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> 正在汇总关注股的{kind === "filings" ? "公告" : "新闻"}…</p>
-      ) : err && !data ? null : rows.length === 0 ? (
-        // ↑ 全部没取到、也没有存档：上面的错误条已经说了，不能再在下面写「近期暂无」（审计第二轮 C8）
-        <p className="py-8 text-center text-sm text-muted-foreground/60">{failed.length ? `取到的 ${codes.length - failed.length} 只` : "关注列表里的个股"}近期暂无{what}。</p>
-      ) : (
-        <div className="space-y-2">
-          {rows.map((r, i) => (
-            <a key={i} href={r.url || undefined} target={r.url ? "_blank" : undefined} rel="noreferrer"
-              className={cn("group flex items-baseline gap-3 border-b border-border/30 pb-2 text-sm last:border-0", r.url && "cursor-pointer")}>
-              <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground/70">{(r.when || "").slice(kind === "filings" ? 0 : 5, kind === "filings" ? 10 : 16)}</span>
-              <span className="w-16 shrink-0 truncate text-xs text-primary/90" title={r.code}>{r.name}</span>
-              {kind === "filings" && r.meta && <span className="hidden w-20 shrink-0 truncate text-xs text-muted-foreground sm:block">{r.meta}</span>}
-              <span className="flex-1 group-hover:text-primary">{r.title}</span>
-              {r.url && <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground/0 group-hover:text-primary/60" />}
-            </a>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function Intel() {
-  // 当前 Tab 由路由驱动（/intel/:tab），可以直接收藏、分享；侧栏只到资讯雷达这一级。不认识的参数回落到第一个
-  const { tab: tabParam } = useParams();
-  const navigate = useNavigate();
-  const tab = TABS.some((t) => t.key === tabParam) ? tabParam! : TABS[0]!.key;
-  const cur = TABS.find((t) => t.key === tab)!;
-
-  useAiPage({
-    key: `intel:${tab}`,
-    title: `资讯雷达 · ${cur.label}`,
-    context: `资讯雷达 · 当前栏目「${cur.label}」。可选栏目：${TABS.map((t) => t.label).join("、")}。`,
-    suggestions: ["这个栏目适合看什么", "帮我把要点提炼一下", "有哪些值得追的线索"],
-  });
-
-  return (
-    <div>
-      <PageHeader title="资讯雷达" subtitle="多来源资讯中心：AI 帮你跨源捞资讯、提炼要点" />
-
-      <div className="mb-4 flex flex-wrap gap-2">
-        {TABS.map(({ key, label, icon: Icon, integrated }) => (
-          <button key={key} onClick={() => navigate(`/intel/${key}`)}
-            className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
-              tab === key ? "bg-primary/15 font-medium text-primary shadow-glow" : "text-muted-foreground hover:bg-muted/50")}>
-            <Icon className="h-4 w-4" /> {label}
-            {integrated && <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px] font-medium text-primary">集成</span>}
-          </button>
-        ))}
-      </div>
-
-      <GlassCard glow>
-        <div className="mb-3 flex items-center gap-2">
-          <cur.icon className="h-5 w-5 text-primary" />
-          <h3 className="font-semibold">{cur.label}</h3>
-          {/* ⚠️ 徽章上印的是**源名**,不是"已接入" —— 别的 tab 接入了别的源,不能共用这一个标签 */}
-          {cur.key === "investment-news" && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">investment-news</span>}
-        </div>
-        {cur.key === "investment-news" ? (
-          <InvestmentNewsPanel />
-        ) : cur.key === "filings" ? (
-          <WatchlistFeed kind="filings" />
-        ) : cur.key === "news" ? (
-          <WatchlistFeed kind="news" />
-        ) : cur.key === "events" ? (
-          <EventsPanel />
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{cur.desc}</p>
-            <div className="mt-4 rounded-lg border border-dashed border-border/70 p-8 text-center text-sm text-muted-foreground/70">该数据源规划中——可先用右侧「Investment News」看 12 赛道公开资讯，或用「A 股公告 / 公开新闻」看关注股动态。</div>
-          </>
-        )}
-      </GlassCard>
-
-      <p className="mt-3 text-[11px] text-muted-foreground/60">
-        只做公开信息聚合、不做推荐、不预测涨跌。公告 / 新闻均来自你关注列表里个股的公开披露与公开源；赛道资讯已按合规词表过滤。今日要点由本地 Agent 组织数据，再交给你选择的模型完成推理。
-      </p>
-      <Disclaimer />
-    </div>
-  );
-}
-
-/**
- * 事件概率 —— 预测市场（Polymarket / Kalshi）对宏观事件的公开定价。
- *
- * 🔴 三条渲染纪律：
- *    ① 概率**与结算日同屏**（一个没有结算日的概率说不清是在问哪一天的事）
- *    ② 取数层的「读法」护栏与数字同段，不改写、不省略
- *    ③ 只取到一部分时明说 partial —— 否则用户以为"就这么几条"
- */
 function EventsPanel() {
   const { data, err, loading, refreshing, staleNote, refresh } =
     useArchiveThenRefresh<MacroProbability>((r) => api.macroProbability(r), []);
@@ -587,6 +383,51 @@ function EventsPanel() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export function Intel() {
+  const { tab: tabParam } = useParams();
+  const navigate = useNavigate();
+  const tab = TABS.some((t) => t.key === tabParam) ? tabParam! : TABS[0]!.key;
+  const cur = TABS.find((t) => t.key === tab)!;
+
+  useAiPage({
+    key: `intel:${tab}`,
+    title: `资讯雷达 · ${cur.label}`,
+    context: `资讯雷达 · 当前栏目「${cur.label}」。可选栏目：${TABS.map((t) => t.label).join("、")}。`,
+    suggestions: ["这个栏目适合看什么", "帮我把要点提炼一下", "有哪些值得追的线索"],
+  });
+
+  return (
+    <div>
+      <PageHeader title="资讯雷达" subtitle="全球公开资讯和宏观事件的市场定价" />
+
+      <div className="mb-4 flex flex-wrap gap-2">
+        {TABS.map(({ key, label, icon: Icon, integrated }) => (
+          <button key={key} onClick={() => navigate(`/intel/${key}`)}
+            className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition-colors",
+              tab === key ? "bg-primary/15 font-medium text-primary shadow-glow" : "text-muted-foreground hover:bg-muted/50")}>
+            <Icon className="h-4 w-4" /> {label}
+            {integrated && <span className="rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px] font-medium text-primary">集成</span>}
+          </button>
+        ))}
+      </div>
+
+      <GlassCard glow>
+        <div className="mb-3 flex items-center gap-2">
+          <cur.icon className="h-5 w-5 text-primary" />
+          <h3 className="font-semibold">{cur.label}</h3>
+          {cur.key === "investment-news" && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] text-primary">investment-news</span>}
+        </div>
+        {cur.key === "investment-news" ? <InvestmentNewsPanel /> : <EventsPanel />}
+      </GlassCard>
+
+      <p className="mt-3 text-[11px] text-muted-foreground/60">
+        只做公开信息聚合、不做推荐、不预测涨跌。赛道资讯已按合规词表过滤。今日要点由本地 Agent 组织数据，再交给你选择的模型完成推理。
+      </p>
+      <Disclaimer />
     </div>
   );
 }

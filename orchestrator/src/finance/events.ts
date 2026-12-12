@@ -284,8 +284,6 @@ export async function eventCalendar(ctx: ServiceContext, query: Record<string, s
   const cn = cnAll.filter((s) => !isCnFundOrBond(s.symbol));
   const us = list.filter((s) => /^[A-Z]/.test(s.symbol));
   const hk = list.filter((s) => /\.HK$/.test(s.symbol));
-  const checkedCn = cn.slice(0, CN_MAX);
-
   const events: CalendarEvent[] = [];
   const overdue: CalendarEvent[] = [];
   const gaps: string[] = [];
@@ -300,21 +298,8 @@ export async function eventCalendar(ctx: ServiceContext, query: Record<string, s
     }
   };
 
-  const CN_SOURCES: [string, string, (s: string, env: unknown) => void][] = [
-    ["next_disclosure", "预约披露", (s, env) => { const r = disclosureEvents(s, env, from, to, nameOf); events.push(...r.events); overdue.push(...r.overdue); }],
-    ["em_lockup_expiry", "限售解禁", (s, env) => events.push(...lockupEvents(s, env, from, to, nameOf))],
-    ["em_dividend_history", "分红送转", (s, env) => events.push(...dividendEvents(s, env, from, to, nameOf))],
-  ];
   const jobs: (() => Promise<void>)[] = [];
-  for (const s of checkedCn) {
-    for (const [endpoint, what, take] of CN_SOURCES) {
-      jobs.push(async () => {
-        const env = await get(endpoint, s.symbol);
-        if (!env || env.status === "failed") gaps.push(`${label(s.symbol)} ${what}:没取到${failedNote(env) ? `(${failedNote(env)})` : ""}`);
-        else take(s.symbol, env);
-      });
-    }
-  }
+  if (cn.length) gaps.push("A 股个股事件（预约披露、限售解禁、分红送转）不在这套工作台里");
   if (us.length) {
     jobs.push(async () => {
       const tickers = us.map((s) => s.symbol);
@@ -335,7 +320,6 @@ export async function eventCalendar(ctx: ServiceContext, query: Record<string, s
   await pool(jobs, CONCURRENCY, (j) => j());
   if (signal.aborted) throw signal.reason ?? new Error("aborted");
 
-  if (cn.length > checkedCn.length) gaps.push(`A 股只查了前 ${CN_MAX} 只(持有优先),另有 ${cn.length - checkedCn.length} 只没查`);
   if (cnOther.length) gaps.push(`基金 / 债券 ${cnOther.map((s) => label(s.symbol)).join("、")}:预约披露、解禁、分红这几个来源只有股票,没查`);
   if (hk.length) gaps.push(`港股 ${hk.map((s) => label(s.symbol)).join("、")}:目前没有可用的逐只事件来源,没查`);
 

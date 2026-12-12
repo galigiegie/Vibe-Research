@@ -53,11 +53,7 @@ test("前端调用:GET /view/review_tiers?date=…,重新取带 refresh=1", asyn
 
 test("每日复盘页:按业务日取分档,只用那一天的;提示词带分档顺序和写法要求;卡片不用红绿、写明不是推荐", () => {
   const page = read("pages/DailyReview.tsx");
-  assert.match(page, /backend\.reviewTiers\(\{ date: day, refresh \}\)/);
-  assert.match(page, /tiersSummary\(bizDay && tiers\?\.date === bizDay \? tiers : null\)/, "别的日子的分档不进提示词");
-  assert.match(page, /<ReviewTiersCard data=\{bizDay && tiers\?\.date === bizDay \? tiers : null\}/);
-  assert.match(page, /TIER_PROMPT_RULES/);
-  assert.match(page, /tiersReady/);
+  assert.doesNotMatch(page, /backend\.reviewTiers|tiersSummary|ReviewTiersCard|TIER_PROMPT_RULES|tiersReady/, "每日复盘不再取 A 股涨停分档");
   assert.match(TIER_PROMPT_RULES, /连续集中 → 今天集中 → 零散 → 单只/);
   assert.match(TIER_PROMPT_RULES, /不超过 25 个字/);
   const card = read("components/ReviewTiersCard.tsx");

@@ -34,7 +34,7 @@ test("本机记住的条件:坏数据退回默认,不认识的范围不用", () 
   assert.deepEqual(parseStoredForm("{bad"), defaultForm());
   assert.deepEqual(parseStoredForm(JSON.stringify({ universe: "nope", ranges: { pb: { min: 1, max: "2" } }, excludeSt: "yes" })),
     { ...defaultForm(), ranges: { ...defaultForm().ranges, pb: { min: "", max: "2" } } });
-  const saved = form({ universe: "zz500", excludeHalted: true }, { turnover: { min: "1", max: "" } });
+  const saved = form({ universe: "position", excludeHalted: true }, { turnover: { min: "1", max: "" } });
   assert.deepEqual(parseStoredForm(JSON.stringify(saved)), saved);
 });
 

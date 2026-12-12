@@ -151,7 +151,7 @@ test("整合:来源全取不到时每一项都进 gaps,台账照常出;港股如
     assert.deepEqual(r.window, { from: "2026-10-08", to: "2027-01-06", days: 90 });
     assert.deepEqual(r.symbols.map((s) => [s.symbol, s.name, s.origin]), [["300308", "中际旭创", ["持有", "自选"]], ["AAPL", "苹果", ["自选"]], ["00700.HK", "腾讯控股", ["自选"]], ["510300", "沪深300ETF", ["自选"]]]);
     assert.deepEqual(r.events.map((e) => [e.date, e.kind, e.name]), [["2026-10-20", "criterion", "中际旭创"]]);
-    for (const g of ["中际旭创 300308 预约披露:没取到", "中际旭创 300308 限售解禁:没取到", "中际旭创 300308 分红送转:没取到", "美股财报日:没取到", "宏观日历:没取到", "港股 腾讯控股 00700.HK:目前没有可用的逐只事件来源,没查", "基金 / 债券 沪深300ETF 510300:预约披露、解禁、分红这几个来源只有股票,没查"]) {
+    for (const g of ["A 股个股事件（预约披露、限售解禁、分红送转）不在这套工作台里", "美股财报日:没取到", "宏观日历:没取到", "港股 腾讯控股 00700.HK:目前没有可用的逐只事件来源,没查", "基金 / 债券 沪深300ETF 510300:预约披露、解禁、分红这几个来源只有股票,没查"]) {
       assert.ok(r.gaps.some((x) => x.startsWith(g)), `缺少 gap:${g}\n${r.gaps.join("\n")}`);
     }
     assert.ok(!r.gaps.some((g) => /510300 (预约披露|限售解禁|分红送转)/.test(g)), "基金不去查股票的表");
@@ -162,8 +162,7 @@ test("整合:来源全取不到时每一项都进 gaps,台账照常出;港股如
 
     for (let i = 0; i < CN_MAX + 2; i++) ledgerUpsert(ctx, { kind: "watch", record: { symbol: String(600000 + i * 3).padStart(6, "0") } });
     const r3 = await eventCalendar(ctx, { macro: "0" }, new AbortController().signal, now);
-    assert.ok(r3.gaps.includes(`A 股只查了前 ${CN_MAX} 只(持有优先),另有 3 只没查`), r3.gaps.filter((g) => g.startsWith("A 股")).join());
-    assert.ok(r3.gaps.some((g) => g.startsWith("中际旭创 300308 预约披露")), "持有的排在前面,一定被查到");
+    assert.equal(r3.gaps.filter((g) => g.startsWith("A 股个股事件")).length, 1, r3.gaps.filter((g) => g.startsWith("A 股")).join());
   } finally {
     fs.rmSync(dataRoot, { recursive: true, force: true });
   }

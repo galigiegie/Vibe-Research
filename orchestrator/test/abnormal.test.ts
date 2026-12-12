@@ -282,69 +282,19 @@ test("视图已注册;refresh 只认 1", async () => {
     await assert.rejects(run(ctx, { refresh: "2" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_query");
     // 自选为空:什么都不取,也不写「换手率那条没算」
     const empty = await run(ctx);
-    assert.deepEqual([empty.rows, empty.gaps, empty.as_of, empty.intraday, ctx.calls()], [[], [], null, false, []]);
+    assert.deepEqual([empty.rows, empty.as_of, empty.intraday, ctx.calls()], [[], null, false, []]);
+    assert.deepEqual(empty.gaps, ["A 股异常波动（交易所偏离标准）不在这套工作台里"]);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
-test("异动接近度:按板块取基准指数,逐只推算;不适用、没取到、停牌、新股都如实写明", async () => {
+test("异动接近度不再取 A 股日 K", async () => {
   const ctx = fakeCtx();
   try {
-    const D = "2026-10-08";
-    ctx.setCfg({
-      klines: {
-        sh000002: idxTo(D, 100), sz399107: idxTo(D, 100), sh000688: idxTo(D, 100),
-        "600519": flatTo(D, 81, 110), "002242": flatTo(D, 81, 120), "603189": flatTo("2026-10-07", 81),
-        "688981": flatTo(D, 10, 101),
-      },
-      fail: ["sz399102", "600003"],
-      names: { "002242": "九阳股份" },
-    });
-    for (const [s, n] of [["600519", "贵州茅台"], ["002242"], ["300308", "中际旭创"], ["688981", "中芯国际"], ["603189", "*ST网达"], ["600002", "博天退"],
-      ["600003", "样本三"], ["510300", "沪深300ETF"], ["00700.HK", "腾讯控股"], ["920627", "北交样本"], ["900901"], ["600519", "贵州茅台"]] as [string, string?][]) watch(ctx, s, n);
+    watch(ctx, "600519", "贵州茅台");
     const r = await run(ctx);
-    const by = new Map(r.rows.map((x) => [x.symbol, x]));
-    assert.deepEqual(r.rows.map((x) => x.symbol).sort(), ["002242", "300308", "600002", "600003", "600519", "603189", "688981"]);
-    assert.deepEqual([by.get("600519")!.result!.level, by.get("600519")!.result!.abnormal.up, by.get("600519")!.board_label, by.get("600519")!.index_label], [0.5, 10, "沪市主板", "上证A股指数"]);
-    const jy = by.get("002242")!;
-    assert.deepEqual([jy.name, jy.board, jy.result!.abnormal.reached, jy.result!.recent.map((t) => t.date)], ["九阳股份", "sz_main", "up", [D]]);
-    assert.deepEqual([by.get("300308")!.result, by.get("300308")!.skipped], [null, "创业板综合指数没取到"]);
-    assert.deepEqual([by.get("600002")!.result, by.get("600002")!.skipped], [null, "退市整理期不纳入计算"]);
-    assert.deepEqual([by.get("600003")!.result, by.get("600003")!.skipped], [null, "日 K 没取到"]);
-    assert.ok(by.get("688981")!.result!.notes.includes("上市不久,上市后前 5 个交易日没有涨跌幅限制,不算"));
-    assert.equal(by.get("603189")!.result!.as_of, "2026-10-07");
-    assert.deepEqual([...r.gaps].sort(), [
-      "港股 / 美股 腾讯控股 00700.HK:不适用 A 股的异常波动标准",
-      "基金 / 债券 沪深300ETF 510300:不适用股票的异常波动标准,没算",
-      "900901:B 股或无法识别的代码,没算",
-      "北交所 北交样本 920627:腾讯 K 线不支持北交所、北证50 也取不到,没算(标准是 3 日 ±40%)",
-      "沪深主板「换手率放大 30 倍且累计换手 20%」这一条没算:日 K 里没有换手率",
-      "创业板综合指数没取到(tencent HTTP 502),创业板的都没算",
-      "日 K 没取到 1 只(tencent HTTP 502)",
-      "*ST网达 603189的最新日 K 早于 2026-10-08(可能停牌),按它自己的最后一个交易日算",
-    ].sort());
-    assert.deepEqual([r.as_of, r.intraday, r.cached, r.source], [D, false, false, RULE_SOURCE]);
-    assert.deepEqual(r.rules.map((x) => x.board).sort(), ["chinext", "sh_main", "star", "sz_main"]);
-    // 取数:每个指数一次(100 根)、每只一次(80 根);退市整理、北交所、基金、港股、B 股不取;重复的自选只算一次
-    const k = ctx.calls().filter((c) => c.ep === "tx_kline");
-    assert.deepEqual(k.map((c) => c.sym).sort(), ["002242", "600003", "600519", "603189", "688981", "sh000002", "sh000688", "sz399102", "sz399107"]);
-    for (const c of k) assert.equal(c.args.count, c.sym.length > 6 ? 100 : 80, c.sym);
-    assert.deepEqual(ctx.calls().filter((c) => c.ep === "tx_quotes_batch").map((c) => c.args.codes), [["002242"]]);
-    // 合规:结果里没有会被产出红线拦下的字句
-    assert.equal(complianceGate(JSON.stringify(r)).ok, true);
-    // 收盘前:最后一根是今天 ⇒ 盘中估算
-    assert.equal((await run(ctx, {}, "2026-10-08T02:00:00Z")).intraday, true);
-  } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
-});
-
-test("自选里没有沪深主板时,不写换手率那条", async () => {
-  const ctx = fakeCtx();
-  try {
-    ctx.setCfg({ klines: { sh000688: idxTo("2026-10-08", 100), "688981": flatTo("2026-10-08", 81) } });
-    watch(ctx, "688981", "中芯国际");
-    watch(ctx, "00700.HK", "腾讯控股");
-    const r = await run(ctx);
-    assert.deepEqual(r.gaps, ["港股 / 美股 腾讯控股 00700.HK:不适用 A 股的异常波动标准"]);
-    assert.equal(r.rows[0]!.result!.level, 0);
+    assert.deepEqual(r.rows, []);
+    assert.deepEqual(r.gaps, ["A 股异常波动（交易所偏离标准）不在这套工作台里"]);
+    assert.deepEqual(ctx.calls(), []);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
