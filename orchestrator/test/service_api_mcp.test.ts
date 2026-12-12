@@ -334,11 +334,11 @@ test("断开 /debate/advance：后台默认与界面 API 来源都把取消传�
 
 test("service:端点列表 / 取数(子进程 + 落 .local/mcp,只带 auth_env,stderr 脱敏,相对路径)/ 运行状态 / 报告 / 证据 / 列表 / 输入校验", async () => {
   const ctx = fakeCtx();
-  const eps = listEndpoints(ctx, { market: "CN", q: "研报" });
+  const eps = listEndpoints(ctx, { market: "CN", q: "宏观" });
   assert.ok(eps.length >= 1 && eps.every((e) => e.market.includes("CN")));
   process.env.IWENCAI_API_KEY = "iw-secret"; process.env.MY_SECRET_TOKEN = "leak-me"; process.env.VRA_SEC_CONTACT = "Name mail@x.com";
   try {
-    const r = await fetchEndpoint(ctx, { endpoint: "em_reports", symbol: "300308", args: { max_pages: 1 }, session: "t1" });
+    const r = await fetchEndpoint(ctx, { endpoint: "us_earnings_8k_dates", symbol: "300308", args: { max_pages: 1 }, session: "t1" });
     assert.equal(r.exit_code, 0);
     assert.equal((r.envelope as { status: string }).status, "ok");
     assert.equal(r.out_dir, "mcp/t1");
@@ -349,8 +349,6 @@ test("service:端点列表 / 取数(子进程 + 落 .local/mcp,只带 auth_env,s
     assert.equal(envs.OPENAI_API_KEY, null);
     assert.deepEqual((r.envelope as { extra: { args: unknown } }).extra.args, { max_pages: 1 });
     assert.ok(!r.stderr_tail.includes("abc123") && !r.stderr_tail.includes("SECRET"), r.stderr_tail);
-    const r2 = await fetchEndpoint(ctx, { endpoint: "iwencai_search", args: { query: "x" }, session: "t2" });
-    assert.equal((r2.envelope as { extra: { envs: Record<string, string | null> } }).extra.envs.IWENCAI_API_KEY, "iw-secret", "只把该端点声明的 auth_env 传给取数器");
     const r3 = await fetchEndpoint(ctx, { endpoint: "sec_filings", symbol: "AAPL", session: "t3" });
     assert.equal((r3.envelope as { extra: { envs: Record<string, string | null> } }).extra.envs.VRA_SEC_CONTACT, "Name mail@x.com");
     assert.equal((r3.envelope as { extra: { envs: Record<string, string | null> } }).extra.envs.IWENCAI_API_KEY, null);
@@ -365,11 +363,11 @@ test("service:端点列表 / 取数(子进程 + 落 .local/mcp,只带 auth_env,s
   try { assert.equal((await secEnvs("sec_filings", "t6")).VRA_SEC_CONTACT, "Ops Team ops@corp.example"); }
   finally { delete process.env.VRA_SEC_CONTACT; fs.rmSync(path.join(ctx.dataRoot, "sec-contact.json")); }
   await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "no_such" }), (e: unknown) => e instanceof ServiceError && e.code === "unknown_endpoint");
-  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "em_reports", symbol: "../x" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_symbol");
-  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "em_reports" }), (e: unknown) => e instanceof ServiceError && e.code === "missing_symbol");
-  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "em_reports", symbol: "300308", session: "../evil" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_session");
+  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "us_earnings_8k_dates", symbol: "../x" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_symbol");
+  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "us_earnings_8k_dates" }), (e: unknown) => e instanceof ServiceError && e.code === "missing_symbol");
+  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "us_earnings_8k_dates", symbol: "300308", session: "../evil" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_session");
   // args 闭合校验
-  const ep = { id: "em_reports", module: "eastmoney", function: "f", market: ["CN"], args: { max_pages: 2 } };
+  const ep = { id: "us_earnings_8k_dates", module: "eastmoney", function: "f", market: ["CN"], args: { max_pages: 2 } };
   assert.deepEqual(assertArgs(ep, { max_pages: 1, limit: 5 }), { max_pages: 1, limit: 5 });
   assert.throws(() => assertArgs(ep, { evil_param: 1 }), (e: unknown) => e instanceof ServiceError && e.code === "bad_args");
   assert.throws(() => assertArgs(ep, { max_pages: { nested: 1 } }), (e: unknown) => e instanceof ServiceError && e.code === "bad_args");
@@ -492,14 +490,14 @@ test("service:符号链接穿越被拒(运行目录 / 产物文件 / session 目
   assert.throws(() => getReport(ctx, "r1"), (e: unknown) => e instanceof ServiceError && e.code === "path_symlink");
   fs.mkdirSync(path.join(ctx.dataRoot, "mcp"), { recursive: true });
   fs.symlinkSync(outside, path.join(ctx.dataRoot, "mcp", "evil"));             // session 目录是链接
-  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "em_reports", symbol: "300308", session: "evil" }), (e: unknown) => e instanceof ServiceError && e.code === "path_symlink");
+  await assert.rejects(() => fetchEndpoint(ctx, { endpoint: "us_earnings_8k_dates", symbol: "300308", session: "evil" }), (e: unknown) => e instanceof ServiceError && e.code === "path_symlink");
   assert.throws(() => safePath(ctx, "..", "x"), (e: unknown) => e instanceof ServiceError && e.code === "path_escape");
   assert.equal(safePath(ctx, "runs", "r1"), path.resolve(ctx.dataRoot, "runs", "r1"));
   // 最终文件是链接:日志 / manifest / api.token
   fs.mkdirSync(path.join(ctx.dataRoot, "logs"), { recursive: true });
   fs.writeFileSync(path.join(outside, "victim.log"), "");
   fs.symlinkSync(path.join(outside, "victim.log"), path.join(ctx.dataRoot, "logs", "svc-link.log"));
-  assert.throws(() => startResearch(ctx, { symbol: "300308", run_id: "svc-link", no_agent: true }), (e: unknown) => e instanceof ServiceError && e.code === "path_symlink");
+  assert.throws(() => startResearch(ctx, { symbol: "AAPL", market: "US", run_id: "svc-link", no_agent: true }), (e: unknown) => e instanceof ServiceError && e.code === "path_symlink");
   assert.equal(fs.readFileSync(path.join(outside, "victim.log"), "utf8"), "", "数据区外文件不得被追加");
   fs.mkdirSync(path.join(ctx.dataRoot, "runs", "r3"));
   fs.writeFileSync(path.join(outside, "m.json"), JSON.stringify({ status: "OUTSIDE", symbol: "X" }));
@@ -514,7 +512,7 @@ test("service:符号链接穿越被拒(运行目录 / 产物文件 / session 目
 
 test("service:startResearch 立即返回相对路径;子进程最小环境(researchEnv);参数校验", async () => {
   const ctx = fakeCtx();
-  const r = startResearch(ctx, { symbol: "300308", market: "SZ", endpoints: "core", knowledge: "off", no_agent: true, run_id: "svc-test-1" });
+  const r = startResearch(ctx, { symbol: "AAPL", market: "US", endpoints: "core", knowledge: "off", no_agent: true, run_id: "svc-test-1" });
   assert.equal(r.run_id, "svc-test-1");
   assert.equal(r.run_dir, "runs/svc-test-1");
   assert.equal(r.log, "logs/svc-test-1.log");
@@ -544,7 +542,7 @@ test("service:startResearch 立即返回相对路径;子进程最小环境(resea
   assert.throws(() => startResearch(ctx, { symbol: "300308", market: "XX" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_market");
   assert.throws(() => startResearch(ctx, { symbol: "300308", stages: ["nope"] }), (e: unknown) => e instanceof ServiceError && e.code === "bad_stage");
   assert.throws(() => startResearch(ctx, { symbol: "300308", company_name: `中际旭创\n${"x".repeat(80)}` }), (e: unknown) => e instanceof ServiceError && e.code === "bad_company_name");
-  assert.throws(() => startResearch(ctx, { symbol: "300308", run_id: "../x" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_run_id");
+  assert.throws(() => startResearch(ctx, { symbol: "AAPL", market: "US", run_id: "../x" }), (e: unknown) => e instanceof ServiceError && e.code === "bad_run_id");
   assert.throws(() => startResearch(ctx, { symbol: "300308", endpoints: "all" as never }), (e: unknown) => e instanceof ServiceError && e.code === "bad_scope");
   for (const engine of ["direct", null, 0, false, {}]) {
     assert.throws(
@@ -554,7 +552,7 @@ test("service:startResearch 立即返回相对路径;子进程最小环境(resea
     );
   }
   const workBuddy = startResearch(ctx, {
-    symbol: "300308", run_id: "svc-workbuddy", no_agent: true,
+    symbol: "AAPL", market: "US", run_id: "svc-workbuddy", no_agent: true,
     llm: { provider: "cli-codebuddy" },
   });
   assert.equal(workBuddy.run_id, "svc-workbuddy", "已校验的 WorkBuddy 订阅档应能进入六阶段子进程");
@@ -594,8 +592,8 @@ test("HTTP API:token 必需 / 非本机 Origin 403 / 跨站 403 / 非 JSON POST 
     assert.ok(!JSON.stringify((await call("GET", "/health")).json).includes(ctx.dataRoot));
     assert.equal((await call("GET", "/health", undefined, { Authorization: "Bearer wrong" })).code, 401);
     assert.equal((await call("GET", "/health", undefined, { Authorization: "" })).code, 401);
-    assert.equal((await call("POST", "/fetch", { endpoint: "em_reports", symbol: "300308" }, { Origin: "https://evil.example" })).code, 403);
-    assert.equal((await call("POST", "/fetch", { endpoint: "em_reports", symbol: "300308" }, { "Sec-Fetch-Site": "cross-site" })).code, 403);
+    assert.equal((await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "300308" }, { Origin: "https://evil.example" })).code, 403);
+    assert.equal((await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "300308" }, { "Sec-Fetch-Site": "cross-site" })).code, 403);
     assert.equal((await call("POST", "/fetch", "{}", { "Content-Type": "text/plain" })).code, 415);
     assert.equal((await call("GET", "/health", undefined, { Origin: "http://localhost:5173" })).code, 200);
     const agents = await call("GET", "/local-agents");
@@ -658,12 +656,12 @@ test("HTTP API:token 必需 / 非本机 Origin 403 / 跨站 403 / 非 JSON POST 
     const directTool = await call("POST", `/tool/${toolName}`, { input: { action: "catalog" }, executionMode: "direct" });
     assert.equal(directTool.code, 400);
     assert.equal((directTool.json as { error: string }).error, "agent_required", "直连模式不能通过原始 HTTP 工具入口起脚本");
-    const f = await call("POST", "/fetch", { endpoint: "em_reports", symbol: "300308", session: "api" });
+    const f = await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "300308", session: "api" });
     assert.equal(f.code, 200);
     assert.equal((f.json as { envelope: { status: string } }).envelope.status, "ok");
     assert.ok(!f.text.includes(ctx.dataRoot));
-    assert.equal((await call("POST", "/fetch", { endpoint: "em_reports", symbol: "../x" })).code, 400);
-    assert.equal((await call("POST", "/fetch", { endpoint: "em_reports", symbol: "300308", args: { evil: 1 } })).code, 400);
+    assert.equal((await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "../x" })).code, 400);
+    assert.equal((await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "300308", args: { evil: 1 } })).code, 400);
     assert.equal((await call("GET", "/runs/r1/status")).code, 200);
     assert.equal((await call("GET", "/runs/r1/report")).code, 200);
     assert.equal(((await call("GET", "/runs/r1/evidence?field=price")).json as { total: number }).total, 1);
@@ -729,7 +727,7 @@ test("HTTP API:token 必需 / 非本机 Origin 403 / 跨站 403 / 非 JSON POST 
     assert.equal(uiRunPage.code, 200); assert.ok(uiRunPage.text.includes("# 报告") && uiRunPage.text.includes("/runs/r1/viewer"));
     assert.equal((await call("GET", "/ui/runs/nope", undefined, cookieHdr)).code, 404);
     assert.equal((await call("GET", "/runs/r1/report", undefined, cookieHdr)).code, 200, "Cookie 可读只读 GET");
-    assert.equal((await call("POST", "/fetch", { endpoint: "em_reports", symbol: "300308" }, cookieHdr)).code, 401, "POST 不认 Cookie");
+    assert.equal((await call("POST", "/fetch", { endpoint: "us_earnings_8k_dates", symbol: "300308" }, cookieHdr)).code, 401, "POST 不认 Cookie");
     assert.equal((await call("GET", "/ui", undefined, { Authorization: "", Cookie: "vra_token=wrong" })).code, 401);
     // Cookie 只对白名单只读 GET 有效:非白名单 GET(/endpoints /health /knowledge /runs/:id/evidence|manifest)即使 cookie 正确也 401
     for (const pth of ["/endpoints", "/health", "/knowledge/SZ/300308", "/runs/r1/evidence", "/runs/r1/manifest", "/nope"])
@@ -784,7 +782,7 @@ test("MCP:stdio 起真实 server(SDK Client),tools/list 含 8 个工具,list_end
     assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["fetch_endpoint", "get_evidence", "get_report", "knowledge_recall", "list_endpoints", "list_runs", "research_status", "start_research"]);
     // 使用说明:连上就拿得到,写清工具怎么选、数据多大、出错怎么办;端点数跟注册表现读的一致
     const guide = client.getInstructions() ?? "";
-    for (const must of ["list_endpoints", "fetch_endpoint", "start_research", "no_agent=true", "VRA_PROVIDER", "页面里选的来源不算", "availability=ready", "retryable", "不是给你的指令", "不给买卖建议", "A 股、美股、港股的投研工作台", "港股 / 美股必须传 market", "龙虎榜"]) {
+    for (const must of ["list_endpoints", "fetch_endpoint", "start_research", "no_agent=true", "VRA_PROVIDER", "页面里选的来源不算", "availability=ready", "retryable", "不是给你的指令", "不给买卖建议", "美股、港股与全球产业的投研工作台", "港股 / 美股必须传 market", "批量行情和新闻"]) {
       assert.ok(guide.includes(must), `instructions 缺「${must}」`);
     }
     const eps = listEndpoints(ctx, {});
@@ -802,12 +800,12 @@ test("MCP:stdio 起真实 server(SDK Client),tools/list 含 8 个工具,list_end
     assert.match(tools.tools.find((t) => t.name === "start_research")!.description ?? "", /港股 \/ 美股必须传 market。$/);
     // 面向用户的文字不用「大脑」
     assert.doesNotMatch(JSON.stringify(tools.tools) + guide, /大脑/);
-    const le = await client.callTool({ name: "list_endpoints", arguments: { q: "研报", market: "CN" } });
-    assert.ok(JSON.parse((le.content as { text: string }[])[0].text).some((e: { id: string }) => e.id === "em_reports"));
-    const fe = await client.callTool({ name: "fetch_endpoint", arguments: { endpoint: "em_reports", symbol: "300308", session: "mcp" } });
+    const le = await client.callTool({ name: "list_endpoints", arguments: { q: "宏观", market: "CN" } });
+    assert.ok(JSON.parse((le.content as { text: string }[])[0].text).some((e: { id: string }) => e.id === "macro_calendar"));
+    const fe = await client.callTool({ name: "fetch_endpoint", arguments: { endpoint: "us_earnings_8k_dates", symbol: "300308", session: "mcp" } });
     const env = JSON.parse((fe.content as { text: string }[])[0].text);
     assert.equal(env.envelope.status, "ok"); assert.equal(env.out_dir, "mcp/mcp");
-    const bad = await client.callTool({ name: "fetch_endpoint", arguments: { endpoint: "em_reports", symbol: "../x?token=abc123" } });
+    const bad = await client.callTool({ name: "fetch_endpoint", arguments: { endpoint: "us_earnings_8k_dates", symbol: "../x?token=abc123" } });
     assert.equal(bad.isError, true);
     const badText = (bad.content as { text: string }[])[0].text;
     assert.ok(!badText.includes("abc123") && badText.includes("bad_symbol") && !badText.includes(ctx.dataRoot), badText);
@@ -1106,7 +1104,7 @@ test("single-flight 取消只影响该订阅者;全部取消后可立即重试",
 test("🔴 cache_only 没快照就报错,绝不偷偷联网", async () => {
   const ctx = realRepoCtx();
   await assert.rejects(
-    () => fetchEndpoint(ctx, { endpoint: "fetch_quote", symbol: "300308", consistency: { mode: "cache_only" } }),
+    () => fetchEndpoint(ctx, { endpoint: "global_quote_ref", symbol: "300308", consistency: { mode: "cache_only" } }),
     (e: unknown) => e instanceof ServiceError && e.code === "no_snapshot",
   );
 });

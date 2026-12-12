@@ -132,13 +132,12 @@ test("输入代码的页面都接上了同一个搜索框", () => {
   const debatePage = debate.slice(debate.indexOf("export function DebatePage"), debate.indexOf("export function Debate("));
   assert.equal((debatePage.match(/<SymbolSearch/g) ?? []).length, 1);
   const debateBox = debatePage.slice(debatePage.indexOf("<SymbolSearch"), debatePage.indexOf("/>", debatePage.indexOf("<SymbolSearch")));
-  assert.match(debateBox, /markets=\{\["CN"\]\}/);
+  assert.match(debateBox, /markets=\{\["US", "HK"\]\}/);
   assert.match(debateBox, /disabled=\{busy\}/, "辩论跑的途中不让换股票");
   assert.doesNotMatch(debate.slice(debate.indexOf("export function Debate(")), /<SymbolSearch/);
-  assert.match(debate, /const code = normalizeMarketSymbol\(symbol\) \?\? "";/, "sh600519 这类写法也能开始辩论");
-  assert.match(debate, /if \(!\/\^\\d\{6\}\$\/\.test\(c\)\) \{ setError\(/, "开始前仍按 A 股 6 位代码把关");
+  assert.match(debate, /if \(\/\^\\d\{6\}\$\/\.test\(c\) \|\| !c\) \{ setError\(/, "开始前拒绝 A 股 6 位代码");
   assert.match(debate, /<button onClick=\{start\} disabled=\{!canStart\}/);
-  assert.match(debate, /多空辩论目前只支持 A 股。\{code\} 是/);
+  assert.match(debate, /多空辩论目前做美股和港股。\{code\} 是 A 股/);
   assert.match(debate, /setRunCode\(c\);/, "跑到一半换股票，显示的仍是开始时那只");
   assert.doesNotMatch(research, /<Debate\b/, "个股深挖不再内嵌辩论");
   assert.match(research, /<Link to=\{`\/debate\?symbol=\$\{encodeURIComponent\(chartSymbol\)\}`\}/, "页头按钮带着这只去多空辩论");

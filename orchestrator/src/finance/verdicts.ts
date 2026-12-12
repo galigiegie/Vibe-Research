@@ -188,29 +188,12 @@ async function collectFacts(ctx: ServiceContext, items: { record: LedgerRecord; 
   Promise<{ byId: Map<string, Facts>; gaps: string[] }> {
   const byId = new Map<string, Facts>();
   const gaps: string[] = [];
-  const cnSymbols = [...new Set(items.map((i) => str(i.record.symbol)).filter((s) => /^\d{6}$/.test(s)))];
-  const checked = cnSymbols.slice(0, SYMBOLS_MAX);
-  const envs = new Map<string, { env: Env; at: string } | null>();
-  await pool(checked, CONCURRENCY, async (s) => {
-    try {
-      const r = await fetchEndpoint(ctx, { endpoint: "fetch_announcements", symbol: s, consistency, signal });
-      const env = r.envelope as Env;
-      envs.set(s, env.status === "failed" ? null : { env, at: r.fetched_at });
-    } catch (e) {
-      if (signal.aborted) throw e;
-      envs.set(s, null);
-    }
-  });
-  if (cnSymbols.length > checked.length) gaps.push(`公告只查了前 ${SYMBOLS_MAX} 只 A 股,另有 ${cnSymbols.length - checked.length} 只没查`);
-  for (const { record, since } of items) {
+  void ctx; void today; void consistency; void signal;
+  for (const { record } of items) {
     const s = str(record.symbol);
     if (!s) { byId.set(record.id, noFacts("", "这条判据没写代码,没有可对照的公告")); continue; }
     if (!/^\d{6}$/.test(s)) { byId.set(record.id, noFacts("", "港股 / 美股目前没有逐只公告来源,请自己核对")); continue; }
-    if (!envs.has(s)) { byId.set(record.id, noFacts(ANN_SOURCE, "超出本次查询上限,没查")); continue; }
-    const got = envs.get(s);
-    if (!got) { byId.set(record.id, noFacts(ANN_SOURCE, "公告没取到")); continue; }
-    const f = factsFromAnnouncements(got.env, since, today);
-    byId.set(record.id, { ...f, source: ANN_SOURCE, fetched_at: got.at, note: f.note || (f.total ? "" : "来源里这段时间没有公告") });
+    byId.set(record.id, noFacts("", "A 股公告不在这套工作台里,请自己核对"));
   }
   return { byId, gaps };
 }

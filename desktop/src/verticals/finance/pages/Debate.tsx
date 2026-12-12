@@ -98,7 +98,7 @@ function auditMarkdown(a?: DebateNumberAudit): string[] {
 }
 
 /**
- * 「研究工具 → 多空辩论」页：自己选股票（目前只做 A 股）。正在看哪只记在地址里（?symbol=），
+ * 「研究工具 → 多空辩论」页：自己选美股或港股。正在看哪只记在地址里（?symbol=），
  * 个股深挖页的「多空辩论」按钮会带着那只过来；旧的 /research?tab=debate 也跳到这里。
  * 选股票只是选定，不会自动开始（辩论要用 AI 额度）。跑的途中不让换股票。
  */
@@ -111,7 +111,7 @@ export function DebatePage() {
   const [busy, setBusy] = useState(false);
   const choose = (raw: string) => {
     const c = normalizeMarketSymbol(raw);
-    if (!c) { setErr("请输入 A 股 6 位代码，或在下拉里选一个"); return; }
+    if (!c || /^\d{6}$/.test(c)) { setErr("请输入美股代码或港股代码"); return; }
     setErr("");
     if (c !== code) setParams((prev) => { const next = new URLSearchParams(prev); next.set("symbol", c); return next; });
   };
@@ -119,14 +119,14 @@ export function DebatePage() {
     <div>
       <PageHeader
         title="多空辩论"
-        subtitle="同一份客观数据，多方与空方各自立论、互相质疑，最后由中立主持归纳分歧点与验证清单——不给买卖结论，判断留给你自己。目前只做 A 股"
+        subtitle="同一份客观数据，多方与空方各自立论、互相质疑，最后由中立主持归纳分歧点与验证清单——不给买卖结论，判断留给你自己。目前做美股和港股"
       />
       <GlassCard className="mb-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1.5">
-            <span className="block text-xs text-muted-foreground">A 股代码 / 名称 / 拼音</span>
+            <span className="block text-xs text-muted-foreground">美股 / 港股代码或名称</span>
             <SymbolSearch value={input} onChange={setInput} onPick={(m) => choose(m.symbol)} onEnter={() => choose(input)}
-              markets={["CN"]} placeholder="600519 / 茅台 / gzmt" disabled={busy} ariaLabel="A 股代码" className="w-56" />
+              markets={["US", "HK"]} placeholder="AAPL / 00700 / 腾讯" disabled={busy} ariaLabel="美股或港股代码" className="w-56" />
           </div>
           <button onClick={() => choose(input)} disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted/40 disabled:opacity-50">
@@ -188,7 +188,7 @@ export function Debate({ symbol, active = true, onBusy }: { symbol: string; acti
 
   async function start() {
     const c = code;
-    if (!/^\d{6}$/.test(c)) { setError("多空辩论目前只支持 A 股，请在页头选一只 A 股"); return; }
+    if (/^\d{6}$/.test(c) || !c) { setError("多空辩论目前做美股和港股，请在页头选一只"); return; }
     reset();
     setRunCode(c);
     setRunning(true);
@@ -270,7 +270,7 @@ export function Debate({ symbol, active = true, onBusy }: { symbol: string; acti
     suggestions: ["双方最大的分歧在哪", "哪一方的论据更硬", "验证清单该怎么排优先级"],
   }, active);
 
-  const canStart = market === "CN";
+  const canStart = market === "US" || market === "HK";
   return (
     <div>
       <GlassCard>
@@ -280,10 +280,10 @@ export function Debate({ symbol, active = true, onBusy }: { symbol: string; acti
         </div>
         {/* 介绍写在页头，这里不再重复一遍 */}
         {/* 只做 A 股：底稿的几个来源只有 A 股数据。港美股给出去处，而不是一个点了才报错的按钮 */}
-        {!code && <p className="mb-3 text-xs text-primary">先在上面选一只 A 股。</p>}
+        {!code && <p className="mb-3 text-xs text-primary">先在上面选一只美股或港股。</p>}
         {code && !canStart && (
           <p className="mb-3 rounded-lg border border-border bg-muted/30 p-2.5 text-xs text-muted-foreground">
-            多空辩论目前只支持 A 股。{code} 是{market === "HK" ? "港股" : "美股"}，可以去<Link to={`/research?symbol=${encodeURIComponent(code)}`} className="text-primary hover:underline">个股深挖</Link>看走势、财报和事件回看，或做六阶段研究。
+            多空辩论目前做美股和港股。{code} 是 A 股，可以去<Link to={`/research?symbol=${encodeURIComponent(code)}`} className="text-primary hover:underline">个股深挖</Link>看别的研究，这一页不取 A 股底稿。
           </p>
         )}
         {runCode && runCode !== code && (

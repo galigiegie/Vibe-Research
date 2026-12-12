@@ -230,8 +230,15 @@ runpy.run_path({str(REAL_FETCH)!r}, run_name="__main__")
     return wrapper
 
 
+def _skip_without(endpoint: str) -> None:
+    reg = json.loads((Path(__file__).resolve().parents[2] / "datasources" / "registry.json").read_text(encoding="utf-8"))
+    if not any(e["id"] == endpoint for e in reg["endpoints"]):
+        pytest.skip(f"{endpoint} 已从注册表移除")
+
+
 def test_event_rows_real_fetch_accepts_no_events_and_full_limit(monkeypatch, tmp_path):
     """端点对「没有这类事件」和「取满 limit」都给退出码 2（partial），不能当成取数失败（E3 审查 P1-1）。"""
+    _skip_without("holder_trades")
     from backtest import loader as L
     monkeypatch.setattr(L, "FETCH_SCRIPT", _fake_fetch_script(tmp_path, []))
     assert E._event_rows("holder_trades", "601398.SH", tmp_path / "a") == ([], "eastmoney", None)
@@ -250,6 +257,7 @@ def test_event_rows_real_fetch_accepts_no_events_and_full_limit(monkeypatch, tmp
 
 
 def test_run_fetch_partial_only_when_asked(monkeypatch, tmp_path):
+    _skip_without("holder_trades")
     from backtest import loader as L
     monkeypatch.setattr(L, "FETCH_SCRIPT", _fake_fetch_script(tmp_path, []))
     with pytest.raises(L.LoaderError, match="退出码 2"):

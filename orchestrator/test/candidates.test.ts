@@ -186,9 +186,9 @@ if ep=='tx_quotes_batch':
   for c in codes:
     f=cfg['quotes'].get(c)
     if f is None: continue
-    k=('sh' if c[0]=='6' else 'sz')+c
+    k=c if c.startswith('us') or c.startswith('hk') else (('sh' if c[0]=='6' else 'sz')+c)
     ev+=[{'record_key':k,'field':x,'value':v,'note':f.get('security_name','')+'('+k+')','period':'2026-10-08'} for x,v in f.items()]
-  st=[('sh' if c[0]=='6' else 'sz')+c for c in codes if c in cfg.get('stale',[])]
+  st=[(c if c.startswith('us') or c.startswith('hk') else (('sh' if c[0]=='6' else 'sz')+c)) for c in codes if c in cfg.get('stale',[])]
   done({'status':'ok','evidence':ev,'extra':{'stale':st}})
 done({'status':'failed','reason':'unknown','evidence':[]})
 `;
@@ -224,6 +224,10 @@ function members120(): { members: [string, string][]; quotes: Record<string, Rec
   return { members, quotes };
 }
 
+function seedWatch(ctx: ServiceContext, members: [string, string][]) {
+  for (const [symbol, name] of members) ledgerUpsert(ctx, { kind: "watch", record: { symbol, name } });
+}
+
 const run = (ctx: ServiceContext, query: Record<string, string>) => candidatePool(ctx, query, new AbortController().signal, new Date("2026-10-08T08:00:00Z"));
 const quoteCalls = (ctx: ReturnType<typeof fakeCtx>) => ctx.calls().filter((c) => c.ep === "tx_quotes_batch");
 
@@ -237,16 +241,16 @@ test("候选池:指数成分全表 → 每 50 只一批取行情 → 按代码�
   const ctx = fakeCtx();
   try {
     const { members, quotes } = members120();
+    seedWatch(ctx, members);
     ctx.setCfg({ members, quotes });
-    const r = await run(ctx, { universe: "hs300", pe_ttm_min: "0", pe_ttm_max: "15", exclude_st: "1" });
+    const r = await run(ctx, { universe: "watch", pe_ttm_min: "0", pe_ttm_max: "15", exclude_st: "1" });
     const qc = quoteCalls(ctx);
     assert.equal(qc.length, 3);
     assert.ok(qc.every((c) => c.args.codes!.length <= QUOTE_CHUNK));
     assert.deepEqual(qc.map((c) => c.args.codes!.length).sort((a, b) => a - b), [20, 50, 50]);
-    assert.deepEqual(ctx.calls().filter((c) => c.ep === "index_constituents").map((c) => c.sym), ["000300"]);
     assert.equal(r.rows.length, 120);
     assert.deepEqual(r.rows.map((x) => x.symbol), [...r.rows.map((x) => x.symbol)].sort());
-    assert.deepEqual(r.universe, { id: "hs300", label: "沪深300", size: 120, as_of: "2026-09-30", source: "中证指数官网成分文件" });
+    assert.deepEqual(r.universe, { id: "watch", label: "我的自选", size: 120, as_of: null, source: "我的台账" });
     assert.equal(r.quotes.source, "腾讯行情");
     assert.ok(r.quotes.fetched_at);
     assert.equal(r.quotes.cached, false);
@@ -273,15 +277,15 @@ test("候选池:「重新取数」只重取行情,不重取成分文件;不刷�
   const ctx = fakeCtx();
   try {
     const { members, quotes } = members120();
+    seedWatch(ctx, members);
     ctx.setCfg({ members, quotes });
-    const qy = { universe: "hs300", pb_max: "2" };
+    const qy = { universe: "watch", pb_max: "2" };
     await run(ctx, qy);
     const second = await run(ctx, qy);
-    assert.equal(ctx.calls().length, 4, "第二次不联网");
+    assert.equal(ctx.calls().length, 3, "第二次不联网");
     assert.equal(second.quotes.cached, true);
     assert.equal(second.rows.length, 120);
     await run(ctx, { ...qy, refresh: "1" });
-    assert.equal(ctx.calls().filter((c) => c.ep === "index_constituents").length, 1);
     assert.equal(quoteCalls(ctx).length, 6);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
@@ -290,9 +294,10 @@ test("候选池:一批行情没取到 → 那 50 只记缺数据、写进 gaps;�
   const ctx = fakeCtx();
   try {
     const { members, quotes } = members120();
+    seedWatch(ctx, members);
     delete quotes["000100"];
     ctx.setCfg({ members, quotes, fail_codes: ["600000"] });
-    const r = await run(ctx, { universe: "hs300", pb_max: "2" });
+    const r = await run(ctx, { universe: "watch", pb_max: "2" });
     const lost = r.rows.filter((x) => x.checks[0]!.shown === "没取到");
     assert.equal(lost.length, 51);                         // 失败的一批 50 只 + 没返回的 1 只
     assert.ok(lost.every((x) => x.verdict === "missing"));
@@ -306,56 +311,51 @@ test("候选池:几乎全都没有成交时,停牌那条记缺数据(开盘前);
   const ctx = fakeCtx();
   try {
     const { members, quotes } = members120();
+    seedWatch(ctx, members);
     ctx.setCfg({ members, quotes, stale: members.map(([c]) => c).filter((c) => c !== "600003") });
-    const r = await run(ctx, { universe: "hs300", exclude_halted: "1" });
+    const r = await run(ctx, { universe: "watch", exclude_halted: "1" });
     assert.ok(r.rows.every((x) => x.verdict === "missing" && x.checks[0]!.shown === "还没有成交数据"));
     assert.ok(r.gaps.some((g) => /停牌这一条没法判断/.test(g)));
     ctx.setCfg({ members, quotes, stale: ["600003", "000101"] });
-    const r2 = await run(ctx, { universe: "hs300", exclude_halted: "1", refresh: "1" });
+    const r2 = await run(ctx, { universe: "watch", exclude_halted: "1", refresh: "1" });
     assert.equal(r2.counts.unmet, 2);
     assert.equal(r2.counts.met, 118);
     assert.ok(!r2.gaps.some((g) => /停牌/.test(g)));
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
-test("候选池:成分没取到、只读到前 30 只、只数对不上,都写进 gaps", async () => {
+test("候选池:中证 / 国证指数不再是可选范围", async () => {
   const ctx = fakeCtx();
   try {
-    const { members, quotes } = members120();
-    ctx.setCfg({ members, quotes, idx_fail: true });
-    const r = await run(ctx, { universe: "zz500", pb_max: "2" });
-    assert.deepEqual([r.rows.length, r.gaps], [0, ["中证500成分没取到(csindex 超时)"]]);
-    assert.equal(quoteCalls(ctx).length, 0);
-
-    ctx.setCfg({ members, quotes, no_raw: true });
-    const r2 = await run(ctx, { universe: "zz1000", pb_max: "2" });
-    assert.equal(r2.rows.length, 30);
-    assert.deepEqual(r2.gaps, ["中证1000成分全表没读到,只核对了来源列出的前 30 只(共 120 只)"]);
-
-    ctx.setCfg({ members, quotes, count: 121 });
-    const r3 = await run(ctx, { universe: "cyb", pb_max: "2" });
-    assert.equal(r3.universe.source, "国证指数官网成分文件");
-    assert.deepEqual(r3.gaps, ["创业板指成分文件写的是 121 只,读到 120 只"]);
-    assert.deepEqual(ctx.calls().filter((c) => c.ep === "index_constituents").map((c) => [c.sym, c.args]),
-      [["000905", { provider: "csi" }], ["000852", { provider: "csi" }], ["399006", { provider: "cni" }]]);
+    ctx.setCfg({ quotes: {} });
+    await assert.rejects(() => run(ctx, { universe: "hs300", pb_max: "2" }), (e: unknown) => bad(e) && /没有这个范围/.test((e as Error).message));
+    assert.equal(ctx.calls().length, 0);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });
 
-test("候选池:自选里的基金 / 债券、港股 / 美股不核对,写明原因;重复的只算一次", async () => {
+test("候选池:自选里的基金不核对;港股和美股照常核对", async () => {
   const ctx = fakeCtx();
   try {
-    ctx.setCfg({ quotes: { "600519": { security_name: "贵州茅台", pe_ttm: 19, pb: 6, market_cap: 15000, turnover_amount: 300000, turnover_rate: 0.2 } } });
+    ctx.setCfg({ quotes: {
+      "600519": { security_name: "贵州茅台", pe_ttm: 19, pb: 6, market_cap: 15000, turnover_amount: 300000, turnover_rate: 0.2 },
+      "hk00700": { security_name: "腾讯控股", pe_ttm: 18, pb: 3, market_cap: 30000, turnover_amount: 200000, turnover_rate: 0.3 },
+      "usAAPL": { security_name: "苹果", pe_ttm: 28, pb: 40, market_cap: 300000, turnover_amount: 800000, turnover_rate: 0.4 },
+    } });
     for (const record of [{ symbol: "600519", name: "贵州茅台" }, { symbol: "510300", name: "沪深300ETF" }, { symbol: "00700.HK", name: "腾讯控股" }, { symbol: "AAPL", name: "" }]) {
       ledgerUpsert(ctx, { kind: "watch", record });
     }
     const r: CandidateResult = await run(ctx, { universe: "watch", pe_ttm_max: "20" });
-    assert.deepEqual(r.rows.map((x) => [x.symbol, x.name, x.verdict]), [["600519", "贵州茅台", "met"]]);
-    assert.deepEqual(r.universe, { id: "watch", label: "我的自选", size: 1, as_of: null, source: "我的台账" });
-    assert.deepEqual(r.gaps, ["基金 / 债券 沪深300ETF 510300:没有市盈率这类指标,没核对", "港股 / 美股 腾讯控股 00700.HK、AAPL:候选池暂只支持 A 股,没核对"]);
+    assert.deepEqual(r.rows.map((x) => [x.symbol, x.name, x.verdict]), [["00700.HK", "腾讯控股", "met"], ["600519", "贵州茅台", "met"], ["AAPL", "苹果", "unmet"]]);
+    assert.deepEqual(r.universe, { id: "watch", label: "我的自选", size: 3, as_of: null, source: "我的台账" });
+    assert.deepEqual(r.gaps, ["基金 / 债券 沪深300ETF 510300:没有市盈率这类指标,没核对"]);
     // 自选只有几只、全都还没成交(开盘前):不能把它们都判成停牌
-    ctx.setCfg({ quotes: { "600519": { security_name: "贵州茅台", pe_ttm: 19, pb: 6, market_cap: 15000, turnover_amount: 0, turnover_rate: 0 } }, stale: ["600519"] });
+    ctx.setCfg({ quotes: {
+      "600519": { security_name: "贵州茅台", pe_ttm: 19, pb: 6, market_cap: 15000, turnover_amount: 0, turnover_rate: 0 },
+      "hk00700": { security_name: "腾讯控股", pe_ttm: 18, pb: 3, market_cap: 30000, turnover_amount: 0, turnover_rate: 0 },
+      "usAAPL": { security_name: "苹果", pe_ttm: 28, pb: 40, market_cap: 300000, turnover_amount: 0, turnover_rate: 0 },
+    }, stale: ["600519", "hk00700", "usAAPL"] });
     const pre = await run(ctx, { universe: "watch", exclude_halted: "1", amount_min: "1", refresh: "1" });
-    assert.deepEqual(pre.rows.map((x) => [x.verdict, x.checks.map((c) => c.shown)]), [["missing", ["还没有成交数据", "还没有成交数据"]]]);
+    assert.deepEqual(pre.rows.map((x) => [x.symbol, x.verdict]), [["00700.HK", "missing"], ["600519", "missing"], ["AAPL", "missing"]]);
     assert.ok(pre.gaps.includes("这次行情里几乎都没有成交(开盘前或非交易时段),停牌这一条、成交额没法判断,记为缺数据"), JSON.stringify(pre.gaps));
     const empty = await run(ctx, { universe: "position", pe_ttm_max: "20" });
     assert.deepEqual([empty.rows, empty.gaps, empty.quotes.fetched_at], [[], [], null]);
@@ -381,9 +381,9 @@ test("候选池:没有的范围、一个条件都没设、区间写错,都报参
   try {
     ctx.setCfg({ quotes: {} });
     await assert.rejects(() => run(ctx, { universe: "nope", pb_max: "1" }), bad);
-    await assert.rejects(() => run(ctx, { universe: "hs300" }), (e: unknown) => bad(e) && /至少设一个条件/.test((e as Error).message));
-    await assert.rejects(() => run(ctx, { universe: "hs300", exclude_st: "0", exclude_halted: "true" }), bad);
-    await assert.rejects(() => run(ctx, { universe: "hs300", pb_min: "3", pb_max: "1" }), bad);
+    await assert.rejects(() => run(ctx, { universe: "watch" }), (e: unknown) => bad(e) && /至少设一个条件/.test((e as Error).message));
+    await assert.rejects(() => run(ctx, { universe: "watch", exclude_st: "0", exclude_halted: "true" }), bad);
+    await assert.rejects(() => run(ctx, { universe: "watch", pb_min: "3", pb_max: "1" }), bad);
     assert.equal(ctx.calls().length, 0);
   } finally { fs.rmSync(ctx.repoRoot, { recursive: true, force: true }); }
 });

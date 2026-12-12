@@ -4,7 +4,7 @@
  */
 export const HOME_FEATURE_GROUPS = [
   { title: "每日复盘", detail: "收盘后回头看今天", features: [
-    { to: "/daily-review", title: "每日复盘", detail: "盘面表现、资金、连板与涨停分档" },
+    { to: "/daily-review", title: "每日复盘", detail: "美股与港股指数、宏观概率" },
   ] },
   { title: "产业资讯", detail: "产业正在发生什么", features: [
     { to: "/intel", title: "资讯雷达", detail: "聚合新闻、公告与事件线索" },
@@ -15,7 +15,7 @@ export const HOME_FEATURE_GROUPS = [
   ] },
   { title: "研究工具", detail: "深挖一只、正反立论、拿历史验证", features: [
     { to: "/research", title: "个股深挖", detail: "K 线、财报、事件回看，六阶段研究" },
-    { to: "/debate", title: "多空辩论", detail: "同一份数据正反立论，寻找盲点（A 股）" },
+    { to: "/debate", title: "多空辩论", detail: "同一份数据正反立论，寻找盲点（美股、港股）" },
     { to: "/backtest", title: "回测", detail: "验证历史表现与策略假设" },
     { to: "/candidates", title: "候选池", detail: "按你设的条件逐只核对，不排名" },
   ] },
