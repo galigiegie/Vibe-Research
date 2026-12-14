@@ -7,7 +7,7 @@ import { parsePerf, pctSigned, perfContextText, perfOption } from "../src/vertic
 
 const P: ChartPalette = {
   text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
-  rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
+  rise: "GREEN", fall: "RED", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 type Obj = Record<string, any>;
 
@@ -88,8 +88,9 @@ test("收益率卡:金额都过隐私遮挡、百分比不遮;服务端读台账
   assert.ok(!src.includes("runTool("), "不从界面直接把流水塞给工具(会撞请求体上限)");
   // 备注、名称改了不重算;任何一个数改了要重算
   assert.match(src, /\[t\.id, t\.symbol, t\.type, t\.date, t\.shares, t\.price, t\.fee, t\.amount, t\.ratio\]/);
-  // 红涨绿跌
-  assert.match(src, /v > 0 \? "text-danger" : v < 0 \? "text-success"/);
+  // 绿涨红跌
+  assert.match(src, /signedTone\(v, "text-muted-foreground", ""\)/);
+  assert.doesNotMatch(src, /text-danger|text-success/);
   const page = readFileSync(new URL("../src/verticals/finance/pages/Portfolio.tsx", import.meta.url), "utf8");
   assert.ok(page.includes("<PortfolioPerfCard x={perf} hide={hide} legacyPending={legacy.length} />"));
   assert.ok(page.indexOf(">持仓明细</h3>") < page.indexOf("<PortfolioPerfCard"), "收益率卡在持仓明细下面(跳过的流水原因在明细里)");

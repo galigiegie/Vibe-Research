@@ -21,7 +21,7 @@ test("按日期分组保持后端顺序", () => {
   assert.deepEqual(groupByDate([]), []);
 });
 
-test("每类事件都有归组;台账三类归「我的台账」;不用红绿(红涨绿跌,事件不带涨跌含义)", () => {
+test("每类事件都有归组;台账三类归「我的台账」;不用红绿(绿涨红跌,事件不带涨跌含义)", () => {
   const kinds = ["disclosure", "lockup", "dividend", "earnings", "macro", "criterion", "review", "action"] as const;
   for (const k of kinds) assert.ok(KIND_META[k], k);
   assert.deepEqual(kinds.filter((k) => KIND_META[k].group === "ledger"), ["criterion", "review", "action"]);

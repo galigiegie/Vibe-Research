@@ -6,7 +6,7 @@ import { shortTime } from "@/lib/chatSources";
 import { cn } from "@/lib/utils";
 
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50";
-/** 集中的两档用主色标出层次;不用红绿(红绿在这个看板里是涨跌) */
+/** 集中的两档用主色标出层次;不用红绿(这个看板绿涨红跌) */
 const TIER_TONE: Record<TierId, string> = {
   mainline: "border-primary/50 text-primary",
   today: "border-primary/30 text-primary/80",

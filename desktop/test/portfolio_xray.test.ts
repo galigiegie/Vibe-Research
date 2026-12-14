@@ -10,7 +10,7 @@ import {
 
 const P: ChartPalette = {
   text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
-  rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
+  rise: "GREEN", fall: "RED", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 
 type Obj = Record<string, any>;

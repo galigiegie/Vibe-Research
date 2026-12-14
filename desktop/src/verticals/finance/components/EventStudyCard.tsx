@@ -8,6 +8,7 @@ import { ApiError, backend } from "@/lib/backend";
 import { EVENT_BENCHMARK, eventDateLabel, eventFlags, eventKindsFor, eventOption, parseEvents, summaryRows, type EventKind, type EventResult, type EventView } from "@/lib/eventStudyView";
 import { marketOfSymbol } from "@/lib/marketSymbol";
 import { pctSigned } from "@/lib/perfView";
+import { signedTone } from "@/lib/priceTone";
 import { cn } from "@/lib/utils";
 
 /** 要取公告和多年日线，只在点按钮时跑；同一只、同一类事件半小时内记住结果，换票再换回来不用重跑。 */
@@ -23,8 +24,8 @@ const FIRST_ROWS = 10;
 
 export interface EventStudyData { symbol: string; result: EventResult }
 
-// 红涨绿跌；没有数是灰色
-const tone = (v: number | null) => (v == null ? "text-muted-foreground" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "");
+// 美股绿涨红跌；没有数是灰色，正好为零不着色
+const tone = (v: number | null) => signedTone(v, "text-muted-foreground", "");
 const share = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 
 function Summary({ v }: { v: EventView }) {
