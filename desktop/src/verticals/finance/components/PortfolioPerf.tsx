@@ -7,6 +7,7 @@ import { usePalette } from "@/components/ui/chartPalette";
 import { ApiError, backend } from "@/lib/backend";
 import type { Trade } from "@/lib/holdings";
 import { parsePerf, pctSigned, perfOption, type PerfGroup, type PerfResult } from "@/lib/perfView";
+import { signedTone } from "@/lib/priceTone";
 import { hideIf } from "@/lib/privacy";
 
 /** 同一份流水半小时内不重算：历史价格一天才变一次，没必要每次进页面都重取几年的日线。 */
@@ -62,8 +63,8 @@ export function usePortfolioPerf(trades: readonly Trade[]): PortfolioPerfState {
   return { result, loading: loading || (!!sig && result === null), run };
 }
 
-// 红涨绿跌；没有数是灰色
-const tone = (v: number | null) => (v == null ? "text-muted-foreground" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "");
+// 美股绿涨红跌；没有数是灰色，正好为零不着色
+const tone = (v: number | null) => signedTone(v, "text-muted-foreground", "");
 const money = (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 2 }));
 const moneySigned = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${money(v)}`);
 

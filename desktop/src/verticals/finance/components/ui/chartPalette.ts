@@ -20,8 +20,9 @@ export function readPalette(): ChartPalette {
     strong: token(s, "--foreground", "#e7e5e4"),
     primary: token(s, "--primary", "#f97316"),
     benchmark: token(s, "--muted-foreground", "#a8a29e"),
-    rise: token(s, "--danger", "#ef4444"),
-    fall: token(s, "--success", "#22c55e"),
+    // 美股绿涨红跌。没有页面时（界面测试在 Node 里渲染）用暗色令牌的兜底色。
+    rise: token(s, "--rise", "#1FB86E"),
+    fall: token(s, "--fall", "#F2494B"),
     neutral: token(s, "--muted", "#292524"),
     tooltipBg: token(s, "--card", "rgba(28,25,23,.92)", 0.96),
     tooltipText: token(s, "--foreground", "#e7e5e4"),

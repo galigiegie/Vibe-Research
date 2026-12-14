@@ -23,7 +23,7 @@ interface Result { diffs: AlertDiff[] | null; diffsErr: string; sections: Sectio
 
 function DataRow({ d }: { d: AlertDiff }) {
   return <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-border/30 py-1.5 text-sm last:border-0">
-    {/* 红涨绿跌:这里的颜色只分种类,不用红绿 */}
+    {/* 绿涨红跌:这里的颜色只分种类,不用红绿 */}
     <span className={d.kind === "removed" ? "rounded bg-warning/15 px-1.5 py-0.5 text-[11px] text-warning"
       : d.kind === "added" ? "rounded bg-primary/15 px-1.5 py-0.5 text-[11px] text-primary" : "rounded bg-muted/60 px-1.5 py-0.5 text-[11px]"}>{KIND_CN[d.kind]}</span>
     <span className="font-medium" title={d.field}>{fieldLabel(d.field)}</span>

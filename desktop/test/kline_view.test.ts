@@ -7,7 +7,7 @@ import { barRises, fmtChange, fmtPrice, fmtVolume, klineOption, parseKline } fro
 
 const P: ChartPalette = {
   text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
-  rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
+  rise: "GREEN", fall: "RED", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 
 type Obj = Record<string, any>;
@@ -59,18 +59,20 @@ test("解析结果：标签、单位、均线只留数字窗口", () => {
   assert.deepEqual(v.notes, ["示例说明"]);
 });
 
-test("K 线数据顺序是 [开, 收, 低, 高]，红涨绿跌", () => {
+test("K 线数据顺序是 [开, 收, 低, 高]，绿涨红跌", () => {
   const r = parseKline(toolResult());
   assert.ok(r.ok);
   const o = klineOption(r.view, P) as Obj;
   const k = o.series.find((s: Obj) => s.type === "candlestick");
   const s = r.view.series;
   assert.deepEqual(k.data[1], [s.open[1], s.close[1], s.low[1], s.high[1]]);
-  assert.equal(k.itemStyle.color, "RED");
-  assert.equal(k.itemStyle.color0, "GREEN");
+  assert.equal(k.itemStyle.color, "GREEN", "收涨的阳线是绿的");
+  assert.equal(k.itemStyle.color0, "RED", "收跌的阴线是红的");
+  assert.equal(k.itemStyle.borderColor, "GREEN");
+  assert.equal(k.itemStyle.borderColor0, "RED");
   const vol = o.series.find((x: Obj) => x.name === "成交量");
-  assert.equal(vol.data[0].itemStyle.color, "RED", "收涨那根量柱是红的");
-  assert.equal(vol.data[1].itemStyle.color, "GREEN", "收跌那根量柱是绿的");
+  assert.equal(vol.data[0].itemStyle.color, "GREEN", "收涨那根量柱是绿的");
+  assert.equal(vol.data[1].itemStyle.color, "RED", "收跌那根量柱是红的");
   assert.equal(barRises(s, 0), true);
   assert.equal(barRises(s, 1), false);
 });
@@ -116,6 +118,7 @@ test("悬停框列出开高低收与涨跌，不出买卖点或信号", () => {
   const o = klineOption(r.view, P) as Obj;
   const html = o.tooltip.formatter([{ dataIndex: 5 }]) as string;
   for (const w of ["开盘", "最高", "最低", "收盘", "涨跌幅", "成交量", "MA5"]) assert.ok(html.includes(w), w);
+  assert.ok(html.includes("color:GREEN"), "收涨的收盘和涨跌幅用涨色");
   assert.equal(o.tooltip.formatter([{ dataIndex: 999 }]), "");
   const blob = JSON.stringify(o) + html;
   for (const w of ["买点", "卖点", "信号", "markPoint", "目标价"]) assert.equal(blob.includes(w), false, w);

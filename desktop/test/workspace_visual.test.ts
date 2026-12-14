@@ -71,9 +71,15 @@ test("静默数据台（2026-10 方向 B）：石墨底、橙色主色、方框�
   assert.match(css, /--primary: 16 100% 56%/);
   assert.match(css, /--primary: 17 88% 36%/);
   assert.match(css, /--radius: 8px/);
-  // 红涨绿跌：danger 是红、success 是绿
+  // 报错仍是红、完成仍是绿；涨跌另用 --rise / --fall（美股绿涨红跌）
   assert.match(css, /--danger: 359 87% 62%/);
   assert.match(css, /--success: 151 71% 42%/);
+  assert.match(css, /--rise: 151 71% 42%/);
+  assert.match(css, /--fall: 359 87% 62%/);
+  assert.match(css, /--danger: 4 74% 49%/);
+  assert.match(css, /--success: 155 90% 24%/);
+  assert.match(css, /--rise: 155 90% 24%/);
+  assert.match(css, /--fall: 4 74% 49%/);
   // 每块数据一个方框：面板底色 + 1px 线框，不投影、不模糊、不加光晕
   assert.match(css, /\.glass \{\s*background-color: hsl\(var\(--card\)\);\s*border: 1px solid hsl\(var\(--border\)\);\s*border-radius: var\(--radius\);\s*\}/);
   assert.doesNotMatch(css, /radial-gradient|blur\(|glass-fill|text-shadow: 0 0/);

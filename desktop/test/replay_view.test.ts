@@ -7,7 +7,7 @@ import { parseReplay, replayContextText, replayOption } from "../src/verticals/f
 
 const P: ChartPalette = {
   text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
-  rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
+  rise: "GREEN", fall: "RED", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 type Obj = Record<string, any>;
 
@@ -125,7 +125,7 @@ test("情景回放给 AI 的上下文:只给百分比和覆盖,不给金额、�
   assert.equal(replayContextText({ ok: false, error: "超时" }), "历史情景回放没做成:超时");
 });
 
-test("情景回放卡:点按钮才跑;金额过隐私遮挡、百分比不遮;红涨绿跌;持仓变了旧结果不给 AI", () => {
+test("情景回放卡:点按钮才跑;金额过隐私遮挡、百分比不遮;绿涨红跌;持仓变了旧结果不给 AI", () => {
   const src = readFileSync(new URL("../src/verticals/finance/components/ScenarioReplay.tsx", import.meta.url), "utf8");
   assert.ok(src.includes('backend.runTool<unknown>("replay", { positions, charts: true }, c.signal)'));
   assert.ok(!/useEffect\(\(\) => \{ run/.test(src), "要取十几年日线,不自动跑");
@@ -140,7 +140,8 @@ test("情景回放卡:点按钮才跑;金额过隐私遮挡、百分比不遮;�
   assert.ok(src.includes("hideIf(hide, moneySigned(live))"), "按现在市值现算的金额也要遮");
   assert.equal((src.match(/moneySigned\(/g) ?? []).length, (src.match(/hideIf\(hide, moneySigned\(/g) ?? []).length, "金额只在遮挡里用");
   assert.ok(src.includes("v={pctSigned(p.ret)}"), "百分比不遮");
-  assert.match(src, /v > 0 \? "text-danger" : v < 0 \? "text-success"/);
+  assert.match(src, /signedTone\(v, "text-muted-foreground", ""\)/);
+  assert.doesNotMatch(src, /text-danger|text-success/);
   assert.match(src, /A 股要一只一只取/);
   assert.match(src, /不预测，也不给买卖提示/);
   assert.doesNotMatch(src, /抗跌|跑赢|跑输|建议|加仓|减仓|空仓|满仓/);

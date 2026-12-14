@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { signedTone } from "@/lib/priceTone";
 import { cn } from "@/lib/utils";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { FlaskConical, Play, FileText, Loader2, CandlestickChart, Share2, Swords, Star, Check } from "lucide-react";
@@ -418,7 +419,7 @@ export function Research() {
               {stockName && <span className="font-mono text-xs text-muted-foreground">{chartSymbol}</span>}
               {market && <span className="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">{MARKET_CN[market]}</span>}
               {q?.price != null && (
-                <span className={cn("font-mono text-xs", q.change_pct == null ? "text-muted-foreground" : q.change_pct > 0 ? "text-danger" : q.change_pct < 0 ? "text-success" : "text-muted-foreground")}>
+                <span className={cn("font-mono text-xs", signedTone(q.change_pct, "text-muted-foreground"))}>
                   {q.price}{q.change_pct != null && ` ${q.change_pct > 0 ? "+" : ""}${q.change_pct}%`}
                 </span>
               )}

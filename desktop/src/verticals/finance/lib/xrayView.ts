@@ -253,7 +253,7 @@ export function riskShareOption(g: XrayGroup, p: ChartPalette): Obj | null {
   };
 }
 
-/** 两两相关系数热力图。颜色不用红绿（那是涨跌的颜色）：负相关偏蓝、正相关偏主色。 */
+/** 两两相关系数热力图。颜色不用红绿（绿涨红跌，留给涨跌）：负相关偏蓝、正相关偏主色。 */
 export function correlationOption(g: XrayGroup, p: ChartPalette): Obj | null {
   const m = g.matrix;
   if (!m || m.symbols.length < 2) return null;

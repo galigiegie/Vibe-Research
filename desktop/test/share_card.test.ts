@@ -141,7 +141,7 @@ function check(r: ShareCardResult, layout: CardLayout) {
   }
   const all = texts.map((t) => t.text).join("\n");
   assert.doesNotMatch(all, /目标价|买入|卖出|评级|胜率/);
-  // 红涨绿跌:卡片上只有墨色、灰、蓝和浅底色
+  // 绿涨红跌:卡片上只有墨色、灰、蓝和浅底色
   for (const c of [...texts.map((t) => t.color), ...fills]) assert.ok(["#FAFAF7", "#1A1A1A", "#6B6B6B", "#2F5BEA", "#E2E0DA", "#EAEFFC"].includes(c), `用了别的颜色 ${c}`);
   return { texts, all };
 }

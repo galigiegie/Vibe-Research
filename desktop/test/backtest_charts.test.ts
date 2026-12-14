@@ -11,7 +11,7 @@ import {
 
 const P: ChartPalette = {
   text: "T", grid: "G", axis: "A", strong: "S", primary: "P", benchmark: "B",
-  rise: "RED", fall: "GREEN", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
+  rise: "GREEN", fall: "RED", neutral: "N", tooltipBg: "TB", tooltipText: "TT",
 };
 
 const N = (v: number | null) => v;
@@ -79,14 +79,16 @@ test("净值图只做「÷ 初始资金 − 1」这一步换算；回撤图原�
   assert.deepEqual(eq.series[0]!.data, [0, 0.1, -0.1]);
   assert.equal(eq.series[1]!.name, "沪深300指数");
   assert.deepEqual(eq.series[1]!.data, [0, 0.01, 0.02]);
-  const uw = underwaterOption(v, P) as { series: { data: number[] }[] };
+  const uw = underwaterOption(v, P) as { series: { data: number[]; lineStyle: { color: string }; itemStyle: { color: string } }[] };
   assert.deepEqual(uw.series[0]!.data, [0, 0, -0.1818]);
+  assert.equal(uw.series[0]!.lineStyle.color, "RED", "回撤用跌色");
+  assert.equal(uw.series[0]!.itemStyle.color, "RED");
 });
 
-test("月度热力图红涨绿跌，空月份不画；没有基准月度表就不给基准视图", () => {
+test("月度热力图绿涨红跌，空月份不画；没有基准月度表就不给基准视图", () => {
   const v = parseBacktestView(toolResult())!;
   const m = monthlyOption(v, P) as { visualMap: { inRange: { color: string[] }; min: number; max: number }; series: { data: number[][] }[] };
-  assert.deepEqual(m.visualMap.inRange.color, ["GREEN", "N", "RED"]);
+  assert.deepEqual(m.visualMap.inRange.color, ["RED", "N", "GREEN"], "负收益红、正收益绿");
   assert.equal(m.visualMap.min, -m.visualMap.max, "色阶以 0 为中心");
   assert.equal(m.series[0]!.data.length, 13, "2021 年只有 12 月有数");
   assert.deepEqual(m.series[0]!.data[0], [11, 0, 0.02]);
@@ -124,12 +126,12 @@ test("参数敏感度：当前参数加框标「当前」，不成立的格子�
   assert.ok(o.series[0]!.data.at(-1)!.itemStyle, "带框的格子最后画，框不被相邻格子压住");
   assert.match(o.series[0]!.label.formatter({ value: [1, 1, -0.3] }), /^当前\n-30\.0%$/);
   assert.deepEqual(o.series[1]!.data.map((d) => d.why), ["invalid", "invalid"]);
-  assert.deepEqual(o.visualMap[0]!.inRange.color, ["GREEN", "N", "RED"]);
+  assert.deepEqual(o.visualMap[0]!.inRange.color, ["RED", "N", "GREEN"]);
   assert.doesNotMatch(JSON.stringify(o), /最优|最佳|best|推荐/i);
 
   const dd = sensitivityOption(s, "max_drawdown", P) as { visualMap: { max: number; inRange: { color: string[] } }[] };
   assert.equal(dd.visualMap[0]!.max, 0);
-  assert.deepEqual(dd.visualMap[0]!.inRange.color, ["GREEN", "N"]);
+  assert.deepEqual(dd.visualMap[0]!.inRange.color, ["RED", "N"], "回撤越深越红");
 });
 
 test("归档附表：年度收益与回撤段原样写进 Markdown，未恢复的回撤写明", () => {

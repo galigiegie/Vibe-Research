@@ -16,6 +16,8 @@ export default {
         card: { DEFAULT: "hsl(var(--card))", foreground: "hsl(var(--card-foreground))" },
         success: "hsl(var(--success))",
         danger: "hsl(var(--danger))",
+        rise: "hsl(var(--rise))",
+        fall: "hsl(var(--fall))",
         warning: "hsl(var(--warning))",
         info: "hsl(var(--info))",
       },
