@@ -16,8 +16,8 @@ test("全球指数复用行情端点，缺卡不静默消失，时间来自证�
   };
   try {
     const rows = await api.globalIndices(true);
-    assert.deepEqual(calls, [{ endpoint: "tx_quotes_batch", opts: { args: { codes: ["usDJI", "usIXIC", "hkHSI", "hkHSTECH"] }, refresh: true } }]);
-    assert.equal(rows.length, 4);
+    assert.deepEqual(calls, [{ endpoint: "tx_quotes_batch", opts: { args: { codes: ["usDJI", "usIXIC"] }, refresh: true } }]);
+    assert.equal(rows.length, 2);
     assert.equal(rows[0]!.key, "usDJI");
     assert.equal(rows[0]!.price, 100);
     assert.equal(rows[0]!.change_pct, 0);
@@ -31,7 +31,7 @@ test("全球指数复用行情端点，缺卡不静默消失，时间来自证�
   } finally { backend.fetch = original; }
 });
 
-test("首页指数条只取美股和港股四个指数，全空时报错", async () => {
+test("首页指数条只取道琼斯和纳斯达克，全空时报错", async () => {
   const original = backend.fetch;
   const calls: unknown[] = [];
   try {
@@ -43,11 +43,11 @@ test("首页指数条只取美股和港股四个指数，全空时报错", async
       ] } } as FetchResult;
     };
     const { global } = await api.marketStrip();
-    assert.deepEqual(global.map((g) => g.name), ["道琼斯", "纳斯达克综合", "恒生指数", "恒生科技"]);
+    assert.deepEqual(global.map((g) => g.name), ["道琼斯", "纳斯达克综合"]);
     assert.equal(global[0]!.price, 39000);
     assert.equal(global[1]!.price, null);
     assert.match(global[1]!.note ?? "", /未取得/);
-    assert.deepEqual((calls[0] as { opts: { args: { codes: string[] } } }).opts.args.codes, ["usDJI", "usIXIC", "hkHSI", "hkHSTECH"]);
+    assert.deepEqual((calls[0] as { opts: { args: { codes: string[] } } }).opts.args.codes, ["usDJI", "usIXIC"]);
     backend.fetch = async () => ({ envelope: { evidence: [{ record_key: "usDJI", field: "price", value: 0 }] } }) as FetchResult;
     await assert.rejects(api.marketStrip(), /未取得可用数据/);
   } finally { backend.fetch = original; }

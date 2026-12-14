@@ -13,17 +13,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, ROOT)
 from backtest import cost_compare as C  # noqa: E402
 from backtest.cli import _catalog, _result_view  # noqa: E402
-from backtest.engines.china_a import ChinaAEngine  # noqa: E402
 from backtest.engines.global_equity import GlobalEquityEngine  # noqa: E402
 from backtest.gate import plan_backtest  # noqa: E402
 from backtest.run import Result, make_engine  # noqa: E402
 from backtest.tests.test_engine_rules import frame, run_engine  # noqa: E402
 
-A = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="swing")
-HK = plan_backtest(codes=["00700.HK"], start="2021-01-01", end="2025-12-31", style="swing")
-US = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2025-12-31", style="swing")
+A = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2025-12-31", style="swing")
+US = A
 
-ENGINES = [("A", lambda cfg: ChinaAEngine(cfg)), ("us", lambda cfg: GlobalEquityEngine(cfg, "us")),
+ENGINES = [("us", lambda cfg: GlobalEquityEngine(cfg, "us")),
            ("hk", lambda cfg: GlobalEquityEngine(cfg, "hk")), ("ca", lambda cfg: GlobalEquityEngine(cfg, "ca"))]
 
 
@@ -38,19 +36,13 @@ def test_zero_cost_really_zeroes_every_engine(name, build):
 
 
 def test_default_fees_exist_where_markets_charge_them():
-    assert ChinaAEngine({}).calc_commission(1000, 50.0, -1, False) > 0
     assert GlobalEquityEngine({}, "hk").calc_commission(1000, 50.0, 1, True) > 0
     assert GlobalEquityEngine({}, "us").calc_commission(1000, 50.0, 1, True) == 0, "美股零佣金"
 
 
 def test_make_engine_uses_the_plans_market_rules():
-    """🔴 港股之前漏传 market，一直按美股规则（碎股、零费用）在跑。"""
-    assert isinstance(make_engine(A, A.to_config()), ChinaAEngine)
-    hk, us = make_engine(HK, HK.to_config()), make_engine(US, US.to_config())
-    assert isinstance(hk, GlobalEquityEngine) and hk.market == "hk"
-    assert us.market == "us"
-    assert hk.round_size(150.7, 10.0) == 100, "港股按 100 股一手"
-    assert hk.calc_commission(100, 400.0, 1, True) > 0, "港股有印花税和征费"
+    us = make_engine(US, US.to_config())
+    assert isinstance(us, GlobalEquityEngine) and us.market == "us"
 
 
 def test_hk_zero_cost_run_keeps_more_than_actual():

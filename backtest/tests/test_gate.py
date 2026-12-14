@@ -13,43 +13,28 @@ from backtest.gate import MARKETS, Plan, Refusal, plan_backtest  # noqa: E402
 LONG = dict(start="2021-01-01", end="2025-12-31", style="long")
 
 
-def test_a_share_long_passes_with_full_limits():
-    p = plan_backtest(codes=["600519.SH"], **LONG)
+def test_us_long_passes_with_full_limits():
+    p = plan_backtest(codes=["AAPL"], **LONG)
     assert isinstance(p, Plan) and p
-    assert p.market.key == "a_share" and p.market.engine == "ChinaAEngine"
+    assert p.market.key == "us_equity" and p.market.engine == "GlobalEquityEngine"
     joined = " ".join(p.limits)
-    # 限制必须**逐条到位**：少一条，读结果的人就少知道一个约束
-    assert "T+1" in joined and "不允许" in joined and "100 股整手" in joined
-    assert "印花税" in joined and "CNY" in joined and "±10%" in joined
+    assert "T+0" in joined and "允许" in joined and "碎股" in joined
+    assert "零佣金" in joined and "USD" in joined
 
 
-@pytest.mark.parametrize("code,market", [
-    ("600519.SH", "a_share"), ("300308.SZ", "a_share"),
-    ("AAPL", "us_equity"), ("00700.HK", "hk_equity"),
-])
-def test_market_routing(code, market):
-    p = plan_backtest(codes=[code], **LONG)
-    assert isinstance(p, Plan) and p.market.key == market
-
-
-def test_bare_six_digits_get_an_exchange():
-    """裸六位必须被补成带后缀的写法 —— 否则市场归属是兜底兜出来的，不是判出来的。"""
-    p = plan_backtest(codes=["600519"], **LONG)
-    assert isinstance(p, Plan) and p.codes == ["600519.SH"]
+def test_us_routes_and_other_markets_are_refused():
+    p = plan_backtest(codes=["AAPL"], **LONG)
+    assert isinstance(p, Plan) and p.market.key == "us_equity"
+    for code in ("300308.SZ", "00700.HK", "600519"):
+        assert isinstance(plan_backtest(codes=[code], **LONG), Refusal), code
 
 
 # ── 以下每一条都是"能算但没意义"，闸口必须拦住 ──
 
-def test_mixed_markets_refused():
-    r = plan_backtest(codes=["600519.SH", "AAPL"], **LONG)
+def test_non_us_code_refused():
+    r = plan_backtest(codes=["AAPL", "00700.HK"], **LONG)
     assert isinstance(r, Refusal) and not r
-    assert "一个市场" in r.reason and r.remedy
-
-
-def test_a_share_intraday_refused_because_t_plus_1():
-    r = plan_backtest(codes=["600519.SH"], start="2024-01-01", end="2025-12-31", style="intraday")
-    assert isinstance(r, Refusal)
-    assert "T+1" in r.reason          # 理由要说到点子上，不是泛泛的"不支持"
+    assert r.remedy
 
 
 def test_us_intraday_refused_because_no_minute_bars():
@@ -60,19 +45,18 @@ def test_us_intraday_refused_because_no_minute_bars():
 
 
 def test_too_short_window_refused_for_long_style():
-    r = plan_backtest(codes=["600519.SH"], start="2025-06-01", end="2025-12-31", style="long")
+    r = plan_backtest(codes=["AAPL"], start="2025-06-01", end="2025-12-31", style="long")
     assert isinstance(r, Refusal) and "480" in r.reason
 
 
 def test_same_window_passes_for_swing():
     """同一个区间：长线不够、短线够 —— 门槛必须跟口径走，不是一刀切。"""
-    kw = dict(codes=["600519.SH"], start="2025-01-01", end="2025-12-31")  # 约 260 根：短线够、长线不够
+    kw = dict(codes=["AAPL"], start="2025-01-01", end="2025-12-31")  # 约 260 根：短线够、长线不够
     assert isinstance(plan_backtest(style="long", **kw), Refusal)
     assert isinstance(plan_backtest(style="swing", **kw), Plan)
 
 
-def test_short_selling_refused_on_a_share_but_allowed_elsewhere():
-    assert isinstance(plan_backtest(codes=["600519.SH"], allow_short=True, **LONG), Refusal)
+def test_short_selling_allowed_on_us():
     assert isinstance(plan_backtest(codes=["AAPL"], allow_short=True, **LONG), Plan)
 
 
@@ -82,19 +66,19 @@ def test_unusable_codes_refused(codes):
 
 
 def test_reversed_window_refused():
-    r = plan_backtest(codes=["600519.SH"], start="2025-12-31", end="2021-01-01", style="long")
+    r = plan_backtest(codes=["AAPL"], start="2025-12-31", end="2021-01-01", style="long")
     assert isinstance(r, Refusal) and "start" in r.reason
 
 
 def test_unknown_style_refused():
-    r = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="逢低吸纳")
+    r = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2025-12-31", style="逢低吸纳")
     assert isinstance(r, Refusal) and "口径" in r.reason
 
 
 def test_refusal_is_falsy_and_plan_is_truthy():
     """`if not plan:` 是调用方唯一要写的判断 —— 这个约定不能坏。"""
-    assert not plan_backtest(codes=["600519.SH", "AAPL"], **LONG)
-    assert plan_backtest(codes=["600519.SH"], **LONG)
+    assert not plan_backtest(codes=["00700.HK"], **LONG)
+    assert plan_backtest(codes=["AAPL"], **LONG)
 
 
 def test_every_market_declares_every_rule():
@@ -105,8 +89,8 @@ def test_every_market_declares_every_rule():
 
 
 def test_config_carries_style_position_adjustment():
-    long_p = plan_backtest(codes=["600519.SH"], **LONG)
-    swing_p = plan_backtest(codes=["600519.SH"], start="2024-01-01", end="2025-12-31", style="swing")
+    long_p = plan_backtest(codes=["AAPL"], **LONG)
+    swing_p = plan_backtest(codes=["AAPL"], start="2024-01-01", end="2025-12-31", style="swing")
     assert long_p.to_config()["position_adjustment"] == "hold"
     assert swing_p.to_config()["position_adjustment"] == "rebalance"
 
@@ -114,7 +98,7 @@ def test_config_carries_style_position_adjustment():
 @pytest.mark.parametrize("cash", [0, -1, float("nan"), float("inf"), "一百万", None, 5000])
 def test_bad_initial_cash_refused(cash):
     """一手都买不起时引擎照样输出「总收益 0.00%」的完整报告 —— 看不出是资金不够。"""
-    r = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31",
+    r = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2025-12-31",
                       style="long", initial_cash=cash)
     assert isinstance(r, Refusal), f"{cash!r} 不该放行"
 

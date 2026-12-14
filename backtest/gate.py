@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from backtest.loader import INDEX_BENCHMARKS, LoaderError, assert_a_share_stock, canonical_code, market_of, price_basis
+from backtest.loader import INDEX_BENCHMARKS, LoaderError, canonical_code, market_of, price_basis
 
 # ── 市场规则表：这是「限制是什么」的事实来源 ──
 
@@ -40,21 +40,6 @@ class MarketRules:
 
 
 MARKETS: Dict[str, MarketRules] = {
-    "a_share": MarketRules(
-        key="a_share", label="A股", engine="ChinaAEngine",
-        can_short=False, same_day_roundtrip=False,
-        price_limit="主板 ±10% / 创业板科创板 ±20% / 北交所 ±30%",
-        lot="100 股整手（不足一手只能卖不能买）",
-        fees="佣金万2.5(最低 5 元) + 过户费万0.1 双边 + 印花税万5 卖出单边",
-        currency="CNY",
-    ),
-    "hk_equity": MarketRules(
-        key="hk_equity", label="港股", engine="GlobalEquityEngine",
-        can_short=True, same_day_roundtrip=True, price_limit=None,
-        lot="按 100 股简化（真实每只票每手股数不同）",
-        fees="印花税 0.1% 双边 + 交易征费等",
-        currency="HKD",
-    ),
     "us_equity": MarketRules(
         key="us_equity", label="美股", engine="GlobalEquityEngine",
         can_short=True, same_day_roundtrip=True, price_limit=None,
@@ -176,7 +161,7 @@ def plan_backtest(
 
     # ① 要回测什么 —— 代码是否认得出、属于哪个市场
     if not codes:
-        return Refusal("没给标的代码", "给至少一个代码，如 600519.SH / AAPL / 00700.HK")
+        return Refusal("没给标的代码", "给至少一个美股代码，如 AAPL")
     try:
         canon = [canonical_code(c) for c in codes]
     except LoaderError as exc:
@@ -187,12 +172,12 @@ def plan_backtest(
         #    泄一个异常出去，调用方的 `if not plan:` 根本走不到，整条链直接崩。
         markets = {c: market_of(c) for c in canon}
     except LoaderError as exc:
-        return Refusal(str(exc), "改用 A股 600519.SH / 美股 AAPL / 港股 00700.HK 这三种写法")
+        return Refusal(str(exc), "改用美股代码，如 AAPL")
     unknown = {c: m for c, m in markets.items() if m not in MARKETS}
     if unknown:
         return Refusal(
-            f"这一版只做 A股 / 港股 / 美股，认不出：{', '.join(f'{c}({m})' for c, m in unknown.items())}",
-            "去掉这些代码，或等期货 / 外汇 / 加密那几个引擎接进来",
+            f"这一版只做美股，认不出：{', '.join(f'{c}({m})' for c, m in unknown.items())}",
+            "去掉这些代码；加密货币的分类还在，引擎还没接进这一版",
         )
 
     kinds = sorted(set(markets.values()))
@@ -204,16 +189,6 @@ def plan_backtest(
             "按市场分开跑，各出一份结果",
         )
     rules = MARKETS[kinds[0]]
-
-    # A股只回测**个股**：ETF / 指数 / 可转债 的日线取不到（端点对它们返回空序列而不报错）。
-    # 🔴 这条必须在闸口就判 —— 只在取数层拦的话，闸口会先说「能跑」，
-    #    跑到一半才以「一只标的的数据都没取到」中止，说的不是真正的原因。
-    if rules.key == "a_share":
-        try:
-            for c in canon:
-                assert_a_share_stock(c)
-        except LoaderError as exc:
-            return Refusal(str(exc), "换成个股代码；ETF / 指数 / 可转债 要等对应的取数接进来")
 
     # ② 需要什么 —— 口径决定 bar 粒度与最少样本
     st = STYLES.get(style)
@@ -270,7 +245,7 @@ def plan_backtest(
         return Refusal(
             f"{rules.label}散户不能做空，引擎会把做空信号直接拒掉 —— "
             f"带做空的策略在这里回测出来的是「只做多」的结果，不是你写的那个策略",
-            "把策略改成只做多，或换到港股 / 美股",
+            "把策略改成只做多",
         )
 
     limits = [

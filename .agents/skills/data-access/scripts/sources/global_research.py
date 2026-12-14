@@ -1,9 +1,9 @@
-"""港美股个股研究专用取数(六阶段研究的港股 / 美股入口)。零鉴权。
+"""美股个股研究专用取数(六阶段研究的美股入口)。零鉴权。
 
-- global_quote_ref:腾讯一次请求取个股 + 市场基准指数(美股标普 500 / 港股恒生指数)。基准指数的报价日期就是"此刻一条新鲜报价应带的日期",
-  港美股没有可查的公众假期日历,用它代替 A 股的交易日历;交易时段按交易所当地时钟推算。
+- global_quote_ref:腾讯一次请求取个股 + 标普 500。基准指数的报价日期就是"此刻一条新鲜报价应带的日期",
+  没有可查的公众假期日历,用它代替交易日历;交易时段按美东时钟推算。
 - global_financials_pit:东财关键财务指标,按「公告日 ≤ 研究日」过滤(只用研究日当时已经披露的数),逐行标清是单季、年初至今累计还是全年。
-- fx_rates:腾讯外汇报价(美元 / 港元兑人民币、美元兑港元),给跨币种估值做换算。
+- fx_rates:腾讯外汇报价(美元兑人民币,以及港元交叉盘),给跨币种估值做换算。港元交叉盘留着,是因为中概和以后的非美元报价都可能用到,不是港股行情。
 """
 from __future__ import annotations
 
@@ -14,14 +14,13 @@ from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from sources._http import assert_us_ticker, http_get, norm_hk  # noqa: E402
+from sources._http import assert_us_ticker, http_get  # noqa: E402
 
 _HDR = {"User-Agent": "Mozilla/5.0", "Referer": "https://gu.qq.com/"}
 
-# 交易所当地时钟:开盘 / 收盘(港股收盘竞价到 16:10;午休 12:00–13:00 仍记 trading,与 A 股日历的口径一致)
+# 交易所当地时钟:开盘 / 收盘。多市场表留着,以后加交易时段不同的市场(例如加密)时往这里加一行。
 EXCHANGE: dict[str, dict[str, Any]] = {
     "US": {"tz": "America/New_York", "open": (9, 30), "close": (16, 0), "benchmark": "usINX", "benchmark_name": "标普500"},
-    "HK": {"tz": "Asia/Hong_Kong", "open": (9, 30), "close": (16, 10), "benchmark": "hkHSI", "benchmark_name": "恒生指数"},
 }
 # 开盘后这么久基准指数还停在前一天 → 判为当地休市日(指数开盘后几秒内就会更新)
 HOLIDAY_GRACE_MIN = 15
@@ -36,7 +35,7 @@ def _num(vals: list, i: int) -> Optional[float]:
 
 
 def _quote_day(ts: str) -> str:
-    """腾讯美股 '2026-10-08 11:27:40'、港股 '2026/10/08 16:08:24'(都是交易所当地时间)→ 'YYYY-MM-DD';认不出 → ''。"""
+    """腾讯美股 '2026-10-08 11:27:40'(交易所当地时间;斜杠也认)→ 'YYYY-MM-DD';认不出 → ''。"""
     s = str(ts or "").strip().replace("/", "-")
     try:
         return datetime.strptime(s[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
@@ -80,25 +79,25 @@ def global_quote_ref(symbol: str, market: str = "US", now: Optional[datetime] = 
      benchmark:{key, name, price, quote_time, quote_date}, reference_quote_day, session_phase, local_now, is_stale}
     - reference_quote_day = 基准指数的报价日;quote_date < reference_quote_day → 个股停牌 / 数据陈旧。
     - is_stale = 成交量 0 且现价 == 昨收(停牌 / 废码 / 盘前未成交)。
-    - pe_vendor:腾讯给的市盈率,口径未注明(不当 TTM 用,估值阶段用财报自己算)。市值单位:美股 亿美元、港股 亿港元。
+    - pe_vendor:腾讯给的市盈率,口径未注明(不当 TTM 用,估值阶段用财报自己算)。市值单位:亿美元。
     个股取不到 → {}(代码无效 / 该源不收录)。"""
     if market not in EXCHANGE:
-        raise ValueError("market 只能是 US / HK")
-    key = f"us{assert_us_ticker(symbol)}" if market == "US" else f"r_hk{norm_hk(symbol)}"
+        raise ValueError("market 只能是 US")
+    key = f"us{assert_us_ticker(symbol)}"
     bkey = EXCHANGE[market]["benchmark"]
     r = http_get(f"https://qt.gtimg.cn/q={key},{bkey}", headers=_HDR, timeout=10, encoding="gbk", ext="txt")
     r.raise_for_status()
     lines = _parse_lines(r.text)
     v, b = lines.get(key) or [], lines.get(bkey) or []
-    if len(v) < (73 if market == "US" else 76) or not v[1] or _num(v, 3) is None:
+    if len(v) < 73 or not v[1] or _num(v, 3) is None:
         return {}
     price, prev, volume = _num(v, 3), _num(v, 4), _num(v, 6)
     ts, bts = v[30] if len(v) > 30 else "", b[30] if len(b) > 30 else ""
     bday = _quote_day(bts)
     when = now or datetime.now(timezone.utc)
     out = {
-        "market": market, "symbol": v[2] if market == "HK" else assert_us_ticker(symbol), "security_name": v[1], "name_en": v[46] if len(v) > 46 else "",
-        "quote_currency": (v[35] if market == "US" else v[75]) or None,
+        "market": market, "symbol": assert_us_ticker(symbol), "security_name": v[1], "name_en": v[46] if len(v) > 46 else "",
+        "quote_currency": (v[35] if len(v) > 35 else None) or None,
         "price": price, "prev_close": prev, "volume": volume,
         "pe_vendor": _num(v, 39) if (_num(v, 39) or 0) > 0 else None,
         "market_cap_yi": _num(v, 45) if (_num(v, 45) or 0) > 0 else None,
@@ -115,10 +114,10 @@ def global_quote_ref(symbol: str, market: str = "US", now: Optional[datetime] = 
 
 # ---------- 财务(按公告日过滤的研究日视角) ----------
 # 东财 GMAININDICATOR 的 DATE_TYPE_CODE:001 全年 / 002 中期(年初至今 6 个月)/ 003 一季度 / 004 前三季度(年初至今 9 个月);
-# 美股另有单季 006 第三季 / 007 第四季 / 008 第二季。实测(2026-10-08 AAPL / BABA / 00700)。
+# 美股另有单季 006 第三季 / 007 第四季 / 008 第二季。实测(2026-10-08 AAPL / BABA)。
 PERIOD_CODES = {"001": ("ytd", 12), "002": ("ytd", 6), "003": ("ytd", 3), "004": ("ytd", 9), "006": ("quarter", 3), "007": ("quarter", 3), "008": ("quarter", 3)}
 CURRENCY_CODE = {"美元": "USD", "港元": "HKD", "人民币": "CNY"}
-NET_PROFIT_KEYS = ("PARENT_HOLDER_NETPROFIT", "HOLDER_PROFIT")  # 美股 / 港股的归母净利润字段名不同
+NET_PROFIT_KEYS = ("PARENT_HOLDER_NETPROFIT", "HOLDER_PROFIT")  # 东财美股表的归母净利润字段名不统一,两个都认
 
 
 def _d(s) -> Optional[date]:
@@ -157,7 +156,7 @@ def global_financials_pit(symbol: str, market: str = "US", as_of: Optional[str] 
     - period 一律写 'YYYY-MM-DD..YYYY-MM-DD'(财年不按自然年,标签不统一:BABA 按起始年、AAPL 按结束年,只认起止日)。"""
     from sources.eastmoney import key_indicators_global
     if market not in EXCHANGE:
-        raise ValueError("market 只能是 US / HK")
+        raise ValueError("market 只能是 US")
     cutoff = _d(as_of) if as_of else _d(local_today(market))
     if cutoff is None:
         raise ValueError("as_of 须为 YYYY-MM-DD")

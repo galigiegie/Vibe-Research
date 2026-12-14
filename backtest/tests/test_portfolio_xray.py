@@ -112,99 +112,78 @@ def _install(monkeypatch, *, specs=None, fail=(), industry=None, sw_error=(), un
 
 
 def test_groups_by_currency_and_weights_stay_within_group(monkeypatch, tmp_path):
-    _install(monkeypatch, industry={"600519": "340000", "000858": "340000", "300750": "630000"})
+    _install(monkeypatch)
     r = X.build({"positions": [
-        {"symbol": "600519", "name": "茅台", "value": 500}, {"symbol": "000858", "name": "五粮液", "value": 300},
-        {"symbol": "300750", "value": 200}, {"symbol": "AAPL", "name": "苹果", "value": 9000},
+        {"symbol": "AAPL", "name": "苹果", "value": 600}, {"symbol": "MSFT", "value": 400},
+        {"symbol": "600519", "name": "茅台", "value": 9000},
     ]}, tmp_path)
-    assert [g["currency"] for g in r["groups"]] == ["CNY", "USD"], "人民币和美元分开体检"
-    cny, usd = r["groups"]
-    assert cny["total_value"] == 1000 and usd["total_value"] == 9000
-    w = {p["symbol"]: p["weight"] for p in cny["positions"]}
-    assert w == {"600519.SH": 0.5, "000858.SZ": 0.3, "300750.SZ": 0.2}, "美元那只不进人民币组的权重"
-    assert cny["metrics"]["top1"] == {"symbol": "600519.SH", "name": "茅台", "weight": 0.5}
-    assert cny["metrics"]["top3_weight"] == pytest.approx(1.0)
-    buckets = {b["name"]: b["weight"] for b in cny["industry"]["buckets"]}
-    assert buckets == {"食品饮料": pytest.approx(0.8), "电力设备": pytest.approx(0.2)}
-    assert "申万 2021 一级行业" in cny["industry"]["classification"]
-    assert usd["industry"]["buckets"] == [{"name": "信息技术", "weight": 1.0, "symbols": ["AAPL"]}]
-    assert usd["positions"][0]["industry"] == "信息技术" and usd["positions"][0]["industry_detail"] == "电脑硬件、储存设备及电脑周边"
-    assert "industry_detail" not in cny["positions"][0], "A 股没有细分行业这一项"
-    assert usd["metrics"]["top1"]["weight"] == 1.0 and usd["metrics"]["max_corr_pair"] is None
-    shares = [p["risk_share"] for p in cny["positions"]]
-    assert sum(shares) == pytest.approx(1.0)
-    assert "ui_only" not in r and "_matrix" not in cny, "Agent 那条路不带相关性矩阵"
+    assert [g["currency"] for g in r["groups"]] == ["USD"]
+    usd = r["groups"][0]
+    assert usd["total_value"] == 1000
+    w = {p["symbol"]: p["weight"] for p in usd["positions"]}
+    assert w == {"AAPL": 0.6, "MSFT": 0.4}
+    assert {g["symbol"] for g in r["gaps"]} == {"600519"}
+    assert usd["industry"]["buckets"] == [{"name": "信息技术", "weight": 1.0, "symbols": ["AAPL", "MSFT"]}] or (
+        {b["name"] for b in usd["industry"]["buckets"]} == {"信息技术"}
+    )
+    assert usd["positions"][0]["industry"] == "信息技术"
+    assert "GICS" in usd["industry"]["classification"]
+    assert sum(p["risk_share"] for p in usd["positions"]) == pytest.approx(1.0)
+    assert "ui_only" not in r
     json.dumps(r, allow_nan=False)
 
 
 def test_correlation_matrix_only_with_charts_flag(monkeypatch, tmp_path):
-    _install(monkeypatch, industry={"600519": "340000", "000858": "340000"})
-    r = X.build({"charts": True, "positions": [{"symbol": "600519", "value": 1}, {"symbol": "000858", "value": 1},
-                                               {"symbol": "AAPL", "value": 1}]}, tmp_path)
+    _install(monkeypatch)
+    r = X.build({"charts": True, "positions": [{"symbol": "AAPL", "value": 1}, {"symbol": "MSFT", "value": 1}]}, tmp_path)
     m = r["ui_only"]["correlation"]
-    assert set(m) == {"CNY", "USD"} and m["CNY"]["symbols"] == ["600519.SH", "000858.SZ"]
-    assert len(m["CNY"]["values"]) == 2 and m["USD"]["values"] == [[pytest.approx(1.0)]]
+    assert set(m) == {"USD"} and m["USD"]["symbols"] == ["AAPL", "MSFT"]
+    assert len(m["USD"]["values"]) == 2
 
 
 def test_missing_value_bad_code_and_fetch_failure_go_to_gaps(monkeypatch, tmp_path):
-    _install(monkeypatch, fail={"920001.BJ"}, industry={"600519": "340000", "300750": "630000"})
+    _install(monkeypatch, fail={"MSFT"})
     r = X.build({"positions": [
-        {"symbol": "600519", "value": 700}, {"symbol": "300750", "value": 100},
-        {"symbol": "920001", "name": "北交所", "value": 200}, {"symbol": "000001", "value": None},
+        {"symbol": "AAPL", "value": 700}, {"symbol": "MSFT", "value": 100},
+        {"symbol": "920001", "name": "北交所", "value": 200}, {"symbol": "IBM", "value": None},
         {"symbol": "EURUSD", "value": 5},
     ]}, tmp_path)
     top = {g["symbol"]: g["reason"] for g in r["gaps"]}
-    assert "没有现价" in top["000001.SZ"] and "认不出" in top["EURUSD"]
-    cny = r["groups"][0]
-    assert [g["symbol"] for g in cny["gaps"]] == ["920001.BJ"] and "历史价格没取到" in cny["gaps"][0]["reason"]
-    assert cny["total_value"] == 1000 and cny["positions_included"] == 2
-    assert {p["symbol"]: p["weight"] for p in cny["positions"]} == {"600519.SH": 0.875, "300750.SZ": 0.125}
-    assert any("80.0%" in n for n in cny["notes"]), "说清权重只在算得出来的几只之间分配"
+    assert "没有现价" in top["IBM"] and "认不出" in top["EURUSD"] and "认不出" in top["920001"]
+    usd = r["groups"][0]
+    assert [g["symbol"] for g in usd["gaps"]] == ["MSFT"] and "历史价格没取到" in usd["gaps"][0]["reason"]
+    assert usd["total_value"] == 800 and usd["positions_included"] == 1
+    assert {p["symbol"]: p["weight"] for p in usd["positions"]} == {"AAPL": 1.0}
 
 
 def test_short_history_is_a_gap_not_a_shortened_window(monkeypatch, tmp_path):
-    _install(monkeypatch, specs={"688001.SH": (40, 3, ())}, industry={"600519": "340000", "688001": "270000"})
-    r = X.build({"positions": [{"symbol": "600519", "value": 1}, {"symbol": "688001", "value": 1}]}, tmp_path)
+    _install(monkeypatch, specs={"AAPL": (40, 3, ())})
+    r = X.build({"positions": [{"symbol": "MSFT", "value": 1}, {"symbol": "AAPL", "value": 1}]}, tmp_path)
     g = r["groups"][0]
-    assert [x["symbol"] for x in g["gaps"]] == ["688001.SH"] and "只有 40 个交易日" in g["gaps"][0]["reason"]
+    assert [x["symbol"] for x in g["gaps"]] == ["AAPL"] and "只有 40 个交易日" in g["gaps"][0]["reason"]
     assert g["metrics"]["window"]["days"] > 200
 
 
 def test_halted_days_are_filled_and_reported(monkeypatch, tmp_path):
-    _install(monkeypatch, specs={"600519.SH": (250, 1, tuple(range(100, 110)))},
-             industry={"600519": "340000", "000858": "340000"})
-    r = X.build({"positions": [{"symbol": "600519", "value": 1}, {"symbol": "000858", "value": 1}]}, tmp_path)
+    _install(monkeypatch, specs={"AAPL": (250, 1, tuple(range(100, 110)))})
+    r = X.build({"positions": [{"symbol": "AAPL", "value": 1}, {"symbol": "MSFT", "value": 1}]}, tmp_path)
     g = r["groups"][0]
-    assert any("600519.SH 窗口内有 10 个交易日没有价格" in n for n in g["notes"])
+    assert any("AAPL 窗口内有 10 个交易日没有价格" in n for n in g["notes"])
     assert g["metrics"]["window"]["days"] >= 240, "一只停牌不把共同区间砍短"
 
 
-def test_etf_bucket_and_industry_failures(monkeypatch, tmp_path):
-    _install(monkeypatch, industry={"600519": "340000", "600000": "999999"}, sw_error={"000858"})
-    r = X.build({"positions": [
-        {"symbol": "600519", "value": 1}, {"symbol": "510300", "value": 1},
-        {"symbol": "000858", "name": "五粮液", "value": 1}, {"symbol": "600000", "value": 1},
-    ]}, tmp_path)
-    g = r["groups"][0]
-    names = {b["name"] for b in g["industry"]["buckets"]}
-    assert names == {"食品饮料", X.FUND_INDUSTRY, "行业未取到"}
-    reasons = {x["symbol"]: x["reason"] for x in g["gaps"]}
-    assert "申万行业没取到" in reasons["000858.SZ"] and "不在名称表里" in reasons["600000.SH"]
-    assert next(x for x in g["gaps"] if x["symbol"] == "000858.SZ")["name"] == "五粮液"
-
-
 def test_duplicate_codes_are_merged(monkeypatch, tmp_path):
-    calls = _install(monkeypatch, industry={"600519": "340000"})
-    r = X.build({"positions": [{"symbol": "600519", "value": 100}, {"symbol": "600519.SH", "name": "茅台", "value": 50}]}, tmp_path)
-    assert calls == ["600519.SH"]
-    assert r["groups"][0]["positions"][0]["value"] == 150 and r["groups"][0]["positions"][0]["name"] == "茅台"
+    calls = _install(monkeypatch)
+    r = X.build({"positions": [{"symbol": "aapl", "value": 100}, {"symbol": "AAPL", "name": "苹果", "value": 50}]}, tmp_path)
+    assert calls == ["AAPL"]
+    assert r["groups"][0]["positions"][0]["value"] == 150 and r["groups"][0]["positions"][0]["name"] == "苹果"
 
 
 @pytest.mark.parametrize("req, msg", [
     ({}, "没有持仓"),
     ({"positions": []}, "没有持仓"),
-    ({"positions": [{"symbol": "600519", "value": 1}] * 61}, "最多"),
-    ({"positions": ["600519"]}, "对象"),
+    ({"positions": [{"symbol": "AAPL", "value": 1}] * 61}, "最多"),
+    ({"positions": ["AAPL"]}, "对象"),
     ({"positions": [{"value": 1}]}, "代码"),
 ])
 def test_bad_requests(req, msg, tmp_path):
@@ -213,10 +192,10 @@ def test_bad_requests(req, msg, tmp_path):
 
 
 def test_bool_and_nonfinite_values_are_gaps(monkeypatch, tmp_path):
-    _install(monkeypatch, industry={"600519": "340000"})
-    r = X.build({"positions": [{"symbol": "600519", "value": 1}, {"symbol": "000858", "value": True},
-                               {"symbol": "300750", "value": -5}]}, tmp_path)
-    assert {g["symbol"] for g in r["gaps"]} == {"000858.SZ", "300750.SZ"}
+    _install(monkeypatch)
+    r = X.build({"positions": [{"symbol": "AAPL", "value": 1}, {"symbol": "MSFT", "value": True},
+                               {"symbol": "NVDA", "value": -5}]}, tmp_path)
+    assert {g["symbol"] for g in r["gaps"]} == {"MSFT", "NVDA"}
 
 
 def test_sw_l1_table_has_31_industries():
@@ -237,15 +216,10 @@ def test_main_catalog_and_error_are_json(monkeypatch, capsys):
     assert not any(w in blob for w in ("评分", "得分", "建议买入", "建议卖出", "目标价")), "只给数字，不打分、不给建议"
 
 
-def test_unadjusted_prices_are_named_not_called_forward_adjusted(monkeypatch, tmp_path):
-    """K 线工具说某只没有复权因子（如部分 ETF）：不能笼统写「A 股价格是前复权」。"""
-    _install(monkeypatch, unadjusted={"510300", "510300.SH"})
-    g = X.build({"positions": [{"symbol": "600519", "value": 1}, {"symbol": "510300", "value": 1}]}, tmp_path)["groups"][0]
-    assert any("前复权" in n for n in g["notes"])
-    assert any(n.startswith("510300.SH 没有复权因子") for n in g["notes"]), g["notes"]
-    _install(monkeypatch, unadjusted={"510300", "510300.SH"})
-    g = X.build({"positions": [{"symbol": "510300", "value": 1}]}, tmp_path / "b")["groups"][0]
-    assert not any("前复权" in n for n in g["notes"]), "这一组没有一只是前复权"
+def test_us_prices_are_named_as_split_adjusted(monkeypatch, tmp_path):
+    _install(monkeypatch)
+    g = X.build({"positions": [{"symbol": "AAPL", "value": 1}]}, tmp_path)["groups"][0]
+    assert any("拆股调整" in n for n in g["notes"])
 
 
 # ── 港美股 GICS 行业暴露 ──
@@ -271,11 +245,10 @@ def test_global_industry_buckets_and_gaps(monkeypatch, tmp_path):
     r = X.build({"positions": [
         {"symbol": "AAPL", "name": "苹果", "value": 400}, {"symbol": "MSFT", "value": 200}, {"symbol": "SPY", "name": "标普500ETF", "value": 200},
         {"symbol": "NEWCO", "value": 100}, {"symbol": "BLANK", "value": 50}, {"symbol": "BRKX", "value": 50},
-        {"symbol": "00700.HK", "name": "腾讯", "value": 600}, {"symbol": "09999.HK", "value": 200}, {"symbol": "00005.HK", "value": 200},
-        {"symbol": "02800.HK", "name": "盈富基金", "value": 100},
     ]}, tmp_path)
-    hkd, usd = r["groups"]
-    assert hkd["currency"] == "HKD" and usd["currency"] == "USD"
+    assert len(r["groups"]) == 1
+    usd = r["groups"][0]
+    assert usd["currency"] == "USD"
     ub = {b["name"]: (b["weight"], b["symbols"]) for b in usd["industry"]["buckets"]}
     assert ub["信息技术"] == (pytest.approx(0.6), ["AAPL", "MSFT"])
     assert ub[X.NO_PROFILE] == (pytest.approx(0.25), ["SPY", "BLANK"]), "没有公司资料、或资料里没写行业的单独一组，不当成行业没取到"
@@ -288,9 +261,5 @@ def test_global_industry_buckets_and_gaps(monkeypatch, tmp_path):
     pos = {p["symbol"]: p for p in usd["positions"]}
     assert pos["NEWCO"]["industry"] is None and pos["NEWCO"]["industry_detail"] == "太空采矿"
     assert pos["SPY"]["industry"] == X.NO_PROFILE and "industry_detail" not in pos["SPY"]
-    hb = {b["name"]: b["symbols"] for b in hkd["industry"]["buckets"]}
-    assert hb == {"通讯服务": ["00700.HK"], "金融": ["00005.HK"], X.NO_INDUSTRY: ["09999.HK"], X.NO_PROFILE: ["02800.HK"]}, \
-        "港股按 GICS 路径第一段，不拿东财另一套行业名去猜；资料里行业全空的（盈富基金）归没有行业资料"
-    assert {g["symbol"]: g["reason"] for g in hkd["gaps"]} == {"09999.HK": "东财公司资料里没有这只的 GICS 行业"}
-    assert {p["symbol"]: p.get("industry_detail") for p in hkd["positions"]}["00700.HK"] == "软件服务"
+    assert r["gaps"] == []
     json.dumps(r, allow_nan=False)

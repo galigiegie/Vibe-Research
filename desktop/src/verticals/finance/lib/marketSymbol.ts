@@ -1,13 +1,8 @@
 /**
- * 三市场标的代码的唯一规范形。
+ * 美股代码的唯一规范形：`AAPL` / `BRK.B`。
  *
- * - A 股: `600519`
- * - 港股: `00700.HK`
- * - 美股: `AAPL` / `BRK.B`
- *
- * 用户可以粘贴常见的带前缀 / 后缀写法，但台账和界面只保存上面的规范形。
- * 否则同一只腾讯控股会同时出现 `700` / `hk00700` / `00700.HK`，
- * 去重、加仓和删除都会得到不同答案。
+ * 用户可以粘贴 `usAAPL` / `US:AAPL`。六位数字和港股代码不收。
+ * 类型里仍留着 CN / HK，是为了旧台账行还能被标成「不是美股」而不是静默当成美元。
  */
 
 export type MarketCode = "CN" | "HK" | "US";
@@ -19,20 +14,11 @@ export function normalizeMarketSymbol(value: unknown): string | null {
   const raw = String(value ?? "").trim();
   if (!raw) return null;
 
-  let m = /^(?:sh|sz|bj)(\d{6})$/i.exec(raw);
-  if (m) return m[1]!;
-  m = /^(\d{6})\.(?:sh|sz|bj)$/i.exec(raw);
-  if (m) return m[1]!;
-  if (/^\d{6}$/.test(raw)) return raw;
-
-  m = /^hk[:.]?(\d{1,5})$/i.exec(raw);
-  if (!m) m = /^(\d{1,5})\.hk$/i.exec(raw);
-  const hkDigits = m?.[1] ?? (/^\d{1,5}$/.test(raw) ? raw : null);
-  if (hkDigits) return `${hkDigits.padStart(5, "0")}.HK`;
+  if (/^\d/.test(raw) || /\.hk$/i.test(raw) || /^hk[:.]?\d{1,5}$/i.test(raw)) return null;
 
   // 兼容腾讯批量行情的 `usAAPL` 以及常见的 `US:AAPL`。
   // 🔴 不能对无分隔符写 `/i`：`USB` 本身就是合法美股代码，会被误拆成 `B`。
-  m = /^us([A-Z][A-Za-z0-9]{0,9}(?:[.-][A-Za-z0-9]{1,4})?)$/.exec(raw);
+  let m = /^us([A-Z][A-Za-z0-9]{0,9}(?:[.-][A-Za-z0-9]{1,4})?)$/.exec(raw);
   if (!m) m = /^us[:.]([a-z][a-z0-9]{0,9}(?:[.-][a-z0-9]{1,4})?)$/i.exec(raw);
   const ticker = (m?.[1] ?? raw).toUpperCase();
   return US_TICKER.test(ticker) ? ticker : null;
@@ -41,14 +27,12 @@ export function normalizeMarketSymbol(value: unknown): string | null {
 export function marketOfSymbol(value: unknown): MarketCode | null {
   const symbol = normalizeMarketSymbol(value);
   if (!symbol) return null;
-  if (symbol.endsWith(".HK")) return "HK";
-  if (/^\d{6}$/.test(symbol)) return "CN";
   return "US";
 }
 
 export function currencyOfSymbol(value: unknown): CurrencyCode | null {
   const market = marketOfSymbol(value);
-  return market === "CN" ? "CNY" : market === "HK" ? "HKD" : market === "US" ? "USD" : null;
+  return market === "US" ? "USD" : null;
 }
 
 export function currencyLabel(currency: CurrencyCode): string {
@@ -60,16 +44,14 @@ export function quoteQueryOfSymbol(value: unknown): string | null {
   const symbol = normalizeMarketSymbol(value);
   if (!symbol) return null;
   const market = marketOfSymbol(symbol);
-  if (market === "HK") return `hk${symbol.slice(0, 5)}`;
   if (market === "US") return `us${symbol}`;
-  return symbol;
+  return null;
 }
 
 /** 腾讯返回的 record_key → 台账规范形。 */
 export function symbolFromQuoteKey(value: unknown): string | null {
   const raw = String(value ?? "").trim();
-  const hk = /^hk(\d{1,5})$/i.exec(raw);
-  if (hk) return `${hk[1]!.padStart(5, "0")}.HK`;
+  if (/^hk\d/i.test(raw)) return null;
   const us = /^us(.+)$/i.exec(raw);
   if (us) return normalizeMarketSymbol(us[1]);
   return normalizeMarketSymbol(raw);
@@ -111,7 +93,7 @@ function zonedClock(at: Date, timeZone: string): { weekday: string; minutes: num
  */
 export function isAnyMarketTrading(symbols: string[], at = new Date()): boolean {
   const markets = new Set(symbols.map(marketOfSymbol).filter((x): x is MarketCode => x !== null));
-  if (markets.size === 0) markets.add("CN"); // 保留旧的空参数语义
+  if (markets.size === 0) markets.add("US");
 
   for (const market of markets) {
     if (isMarketTrading(market, at)) return true;
@@ -120,13 +102,10 @@ export function isAnyMarketTrading(symbols: string[], at = new Date()): boolean 
 }
 
 export function isMarketTrading(market: MarketCode, at = new Date()): boolean {
-  const zone = market === "US" ? "America/New_York" : market === "HK" ? "Asia/Hong_Kong" : "Asia/Shanghai";
-  const { weekday, minutes } = zonedClock(at, zone);
+  if (market !== "US") return false;
+  const { weekday, minutes } = zonedClock(at, "America/New_York");
   if (weekday === "Sat" || weekday === "Sun") return false;
-  if (market === "US") return minutes >= 9 * 60 + 30 && minutes <= 16 * 60;
-  // 港股 16:00 后还有收盘竞价，收市价 16:08–16:10 才定；停在 16:00 会一直显示竞价前的价
-  if (market === "HK") return (minutes >= 9 * 60 + 30 && minutes <= 12 * 60) || (minutes >= 13 * 60 && minutes <= 16 * 60 + 10);
-  return (minutes >= 9 * 60 + 15 && minutes <= 11 * 60 + 30) || (minutes >= 13 * 60 && minutes <= 15 * 60);
+  return minutes >= 9 * 60 + 30 && minutes <= 16 * 60;
 }
 
 /** 自动轮询只发正在交易的市场；首次进入和手动刷新仍拉完整列表。 */

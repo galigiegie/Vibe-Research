@@ -47,10 +47,6 @@ def test_us_session_phase(now, bday, want):
     ("2026-10-08 08:15", "2026-10-08", "post_close"),  # 16:15
     ("2026-10-01 03:00", "2026-09-30", "non_trading_day"),  # 国庆假期,基准停在前一天
 ])
-def test_hk_session_phase(now, bday, want):
-    assert gr.session_phase("HK", _utc(now), bday) == want
-
-
 # ---------- 报价 + 基准 ----------
 def _tx_line(key: str, n: int, vals: dict) -> str:
     f = [""] * n
@@ -65,24 +61,6 @@ class _R:
 
     def raise_for_status(self):
         return None
-
-
-def test_quote_ref_hk_parses_benchmark_day_and_stale(monkeypatch):
-    stock = _tx_line("r_hk00700", 78, {1: "腾讯控股", 2: "00700", 3: "420.6", 4: "420.6", 6: "0", 30: "2026/10/07 16:08:24", 39: "15.0", 45: "37000", 46: "TENCENT", 75: "HKD"})
-    bench = _tx_line("hkHSI", 78, {1: "恒生指数", 2: "HSI", 3: "23785.79", 30: "2026/10/08 16:08:00"})
-    asked = []
-    monkeypatch.setattr(gr, "http_get", lambda url, **k: asked.append(url) or _R(stock + "\n" + bench))
-    q = gr.global_quote_ref("700", "HK", now=_utc("2026-10-08 09:00"))
-    assert asked == ["https://qt.gtimg.cn/q=r_hk00700,hkHSI"]
-    assert q["quote_date"] == "2026-10-07" and q["reference_quote_day"] == "2026-10-08"
-    assert q["is_stale"] is True and q["session_phase"] == "post_close"
-    out = mg.global_quote_ref_map(q, _ctx(market="HK", symbol="00700", ep={"id": "global_quote_ref"}))
-    assert out["status"] == "partial" and "is_stale" in out["degraded"]
-    x = out["extra"]
-    assert (x["quote_date"], x["reference_quote_day"], x["last_trading_day"], x["is_stale"]) == ("2026-10-07", "2026-10-08", "2026-10-08", True)
-    cap = next(e for e in out["evidence"] if e["field"] == "total_market_cap")
-    assert (cap["unit"], cap["currency"]) == ("亿港元", "HKD")
-    assert all(_semantic_ok(e) for e in out["evidence"]), [e for e in out["evidence"] if not _semantic_ok(e)]
 
 
 def test_quote_ref_missing_stock_is_empty(monkeypatch):
@@ -134,14 +112,14 @@ def test_financials_point_in_time_filter(monkeypatch):
         _row("001", "2021-01-01", "2021-12-31", "2022-03-20", 500),   # 早于 3 年 → 丢
     ]
     monkeypatch.setattr(eastmoney, "key_indicators_global", lambda symbol, market, page_size: rows)
-    d = gr.global_financials_pit("00700", "HK", as_of="2026-06-30")
+    d = gr.global_financials_pit("AAPL", "US", as_of="2026-06-30")
     assert [r["period"] for r in d["rows"]] == ["2026-01-01..2026-03-31", "2025-01-01..2025-09-30"]
     assert d["rows"][0]["revenue"] == 200 and d["rows"][0]["net_profit_parent"] == 50 and d["rows"][0]["currency"] == "CNY"
     assert (d["dropped_after_as_of"], d["dropped_no_notice"], d["dropped_too_old"]) == (1, 1, 1)
     assert len(d["unclassified"]) == 1 and "9 个月" in d["unclassified"][0]["reason"]
     assert all(r["notice_date"] <= "2026-06-30" for r in d["rows"])
     with pytest.raises(ValueError):
-        gr.global_financials_pit("00700", "HK", as_of="2026/06/30")
+        gr.global_financials_pit("AAPL", "US", as_of="2026/06/30")
 
 
 def test_financials_map_cum_and_quarter_fields():
@@ -167,14 +145,14 @@ def test_financials_map_cum_and_quarter_fields():
 def test_financials_map_cny_units_for_hk_listing():
     res = {"as_of": "2026-10-08", "fetched_rows": 1, "rows": [
         {"period": "2025-01-01..2025-12-31", "start": "2025-01-01", "end": "2025-12-31", "kind": "ytd", "months": 12, "code": "001", "notice_date": "2026-04-09", "currency": "CNY", "revenue": 7.5e11, "net_profit_parent": 2.3e11, "eps_basic": 24.7}]}
-    out = mg.global_financials_pit_map(res, _ctx(market="HK", symbol="00700"))
+    out = mg.global_financials_pit_map(res, _ctx(market="US", symbol="BABA"))
     units = {e["field"]: (e["unit"], e["currency"]) for e in out["evidence"]}
     assert units == {"revenue_cum": ("元", "CNY"), "net_profit_parent_cum": ("元", "CNY"), "eps_basic_cum": ("元/股", "CNY")}
     assert out["status"] == "ok" and all(_semantic_ok(e) for e in out["evidence"])
 
 
 def test_financials_map_empty_reasons():
-    ctx = _ctx(market="HK", symbol="00005")
+    ctx = _ctx(market="US", symbol="BABA")
     assert "研究日" in mg.global_financials_pit_map({"rows": [], "fetched_rows": 5, "as_of": "2020-01-01"}, ctx)["reason"]
     assert "为空" in mg.global_financials_pit_map({"rows": [], "fetched_rows": 0}, ctx)["reason"]
 
@@ -186,7 +164,7 @@ def _trend(pid, end, avg, lo, hi, n):
 
 def test_consensus_fy_labels_and_report_currency():
     res = {"financial_currency": "CNY", "eps_trend": [_trend("0q", "2026-12-31", 7, 6, 8, 12), _trend("0y", "2026-12-31", 29, 25, 30, 32), _trend("+1y", "2027-12-31", 31, 27, 34, 30)]}
-    out = mg.global_consensus_map(res, _ctx(market="HK", symbol="00700", ep={"id": "yahoo_consensus"}))
+    out = mg.global_consensus_map(res, _ctx(market="US", symbol="BABA", ep={"id": "yahoo_consensus"}))
     assert out["status"] == "ok" and out["extra"]["current_fy"] == "FY2026" and out["extra"]["fiscal_year_end"] == "2026-12-31"
     mean = {e["period"]: (e["value"], e["unit"], e["currency"]) for e in out["evidence"] if e["field"] == "eps_consensus_mean"}
     assert mean == {"FY2026": (29.0, "元/股", "CNY"), "FY2027": (31.0, "元/股", "CNY")}
@@ -207,12 +185,12 @@ def test_yahoo_estimates_report_currency_not_listing(monkeypatch):
     raw = {"earningsTrend": {"trend": [{"period": "0y", "endDate": "2026-12-31", "earningsEstimate": {"avg": {"raw": 29.0}, "numberOfAnalysts": {"raw": 30}}}]},
            "recommendationTrend": {"trend": []}, "earnings": {}, "earningsHistory": {"history": [{"quarter": {"raw": 1782777600}, "epsActual": {"raw": 7.0}, "epsEstimate": {"raw": 6.8}, "currency": "CNY"}]}}
     monkeypatch.setattr(yahoo, "yahoo_quote_summary", lambda sym, modules: raw)
-    est = yahoo.analyst_estimates("00700", "HK")
+    est = yahoo.analyst_estimates("BABA", "US")
     assert est["financial_currency"] == "CNY"   # earnings.financialCurrency 缺 → 退到 earningsHistory 行内币种
-    out = mg.yahoo_analyst_map(est, _ctx(market="HK", symbol="00700"))
+    out = mg.yahoo_analyst_map(est, _ctx(market="US", symbol="BABA"))
     money = [e for e in out["evidence"] if e["field"] in ("eps_estimate_avg", "eps_actual")]
     assert money and all((e["unit"], e["currency"]) == ("元/股", "CNY") for e in money)
-    assert mg.global_consensus_map(est, _ctx(market="HK", symbol="00700"))["extra"]["current_fy"] == "FY2026"
+    assert mg.global_consensus_map(est, _ctx(market="US", symbol="BABA"))["extra"]["current_fy"] == "FY2026"
 
 
 # ---------- 汇率 ----------
@@ -235,9 +213,9 @@ def test_yahoo_estimates_without_report_currency_drop_money_not_guess(monkeypatc
            "recommendationTrend": {"trend": [{"period": "0m", "strongBuy": 5, "buy": 10, "hold": 2, "sell": 0, "strongSell": 0}]}, "earnings": {},
            "earningsHistory": {"history": [{"quarter": {"raw": 1782777600}, "epsActual": {"raw": 7.0}, "epsEstimate": {"raw": 6.8}, "surprisePercent": {"raw": 0.03}}]}}
     monkeypatch.setattr(yahoo, "yahoo_quote_summary", lambda sym, modules: raw)
-    est = yahoo.analyst_estimates("00700", "HK")
+    est = yahoo.analyst_estimates("BABA", "US")
     assert not est.get("financial_currency")
-    got = mg.yahoo_analyst_map(est, _ctx(market="HK", symbol="00700"))
+    got = mg.yahoo_analyst_map(est, _ctx(market="US", symbol="BABA"))
     fields = {e["field"] for e in got["evidence"]}
     assert not fields & {"eps_estimate_avg", "revenue_estimate_avg", "eps_actual", "eps_estimate_at_report"}, "金额不猜币种"
     assert all(e["currency"] != "HKD" for e in got["evidence"])
@@ -245,7 +223,7 @@ def test_yahoo_estimates_without_report_currency_drop_money_not_guess(monkeypatc
     assert {"eps_estimate_avg", "revenue_estimate_avg", "eps_actual"} <= {m["field"] for m in got["missing"]}
 
 
-@pytest.mark.parametrize("market,symbol,ccy", [("HK", "00700", "HKD"), ("US", "BABA", "USD")])
+@pytest.mark.parametrize("market,symbol,ccy", [("US", "BABA", "USD")])
 def test_yahoo_key_stats_without_report_currency_drop_fin_money(market, symbol, ccy):
     """🔴 审计第三轮 B4:financial_currency 缺失时,营收 / 现金 / 负债以前按上市地标成港元 / 美元。
     现在这三项不出、进缺口(结果算部分);价格、市值这些上市地口径的照出。"""

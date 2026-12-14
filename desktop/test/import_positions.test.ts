@@ -14,7 +14,7 @@ test("导入保持原始文件字节，提前拒绝超限、格式错误与取�
 });
 
 test("草稿只填代码数量成本，空值不变零，负成本保持，不自动写台账", () => {
-  assert.deepEqual(positionValues({ symbol: "600519", shares: 300, cost: -1.23, note: "不会自动写入" }), { symbol: "600519", shares: "300", cost: "-1.23" });
+  assert.deepEqual(positionValues({ symbol: "aapl", shares: 300, cost: -1.23, note: "不会自动写入" }), { symbol: "AAPL", shares: "300", cost: "-1.23" });
   for (const fields of [{}, { symbol: "600519", shares: null, cost: 0 }, { symbol: "600519", shares: 1, cost: "" },
     { symbol: "600519", shares: Infinity, cost: 1 }]) assert.throws(() => positionValues(fields));
 });

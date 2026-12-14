@@ -21,24 +21,24 @@ test("研究页连着加两只自选：两只都留在台账里（审计 C3）",
   try {
     await hydrateWatch();
     assert.deepEqual(loadWatch(), []);
-    const a = addWatch("600519");
-    assert.deepEqual(loadWatch(), ["600519"], "排队中的这只别的页面马上读得到");
+    const a = addWatch("MSFT");
+    assert.deepEqual(loadWatch(), ["MSFT"], "排队中的这只别的页面马上读得到");
     const b = addWatch("AAPL");
-    assert.deepEqual(loadWatch(), ["600519", "AAPL"]);
+    assert.deepEqual(loadWatch(), ["MSFT", "AAPL"]);
     await Promise.all([a, b]);
-    assert.deepEqual(f.rows.map((r) => r.symbol).sort(), ["600519", "AAPL"].sort());
-    assert.deepEqual(loadWatch().sort(), ["600519", "AAPL"].sort());
-    await addWatch("600519");
+    assert.deepEqual(f.rows.map((r) => r.symbol).sort(), ["MSFT", "AAPL"].sort());
+    assert.deepEqual(loadWatch().sort(), ["MSFT", "AAPL"].sort());
+    await addWatch("MSFT");
     assert.equal(f.rows.length, 2, "已经有了就不重复写");
     // 第一只写完、重读回来时第二只还在排队：缓存里不能把它丢掉
-    const c = addWatch("00700");
-    const d = addWatch("300750");
+    const c = addWatch("NVDA");
+    const d = addWatch("GOOG");
     await c;
-    assert.ok(loadWatch().includes("300750"), "前一次重读不能把还在排队的那只从缓存里抹掉");
+    assert.ok(loadWatch().includes("GOOG"), "前一次重读不能把还在排队的那只从缓存里抹掉");
     await d;
     // 整表保存（自选页）排在增量添加之后，仍以台账真实状态算差集
-    await saveWatch(["600519"]);
-    assert.deepEqual(f.rows.map((r) => r.symbol), ["600519"]);
+    await saveWatch(["MSFT"]);
+    assert.deepEqual(f.rows.map((r) => r.symbol), ["MSFT"]);
     await assert.rejects(addWatch("???"), /代码不对/);
   } finally { f.restore(); }
 });
@@ -50,17 +50,17 @@ test("🔴 加自选时读台账失败、补读也失败：这只从缓存撤掉
     await hydrateWatch();
     assert.deepEqual(loadWatch(), []);
     backend.ledger = async () => { throw new Error("连不上"); };
-    await assert.rejects(addWatch("600519"), /连不上/);
+    await assert.rejects(addWatch("MSFT"), /连不上/);
     assert.deepEqual(loadWatch(), [], "没写进去，不能显示成「已在自选」");
     backend.ledger = ok;
-    await addWatch("600519");
-    assert.deepEqual(f.rows.map((r) => r.symbol), ["600519"]);
-    assert.deepEqual(loadWatch(), ["600519"]);
+    await addWatch("MSFT");
+    assert.deepEqual(f.rows.map((r) => r.symbol), ["MSFT"]);
+    assert.deepEqual(loadWatch(), ["MSFT"]);
     // 写进去了、重读失败：保留（真存上了）
     const save = backend.ledgerSave;
     backend.ledgerSave = async (k, rec) => { const r = await save(k, rec); backend.ledger = async () => { throw new Error("连不上"); }; return r; };
     await addWatch("AAPL");
-    assert.deepEqual(loadWatch().sort(), ["600519", "AAPL"].sort());
+    assert.deepEqual(loadWatch().sort(), ["MSFT", "AAPL"].sort());
     backend.ledgerSave = save;
   } finally { backend.ledger = ok; f.restore(); }
 });

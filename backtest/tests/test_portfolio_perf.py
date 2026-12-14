@@ -105,9 +105,9 @@ def test_hand_calculated_twr_with_mid_period_buy(monkeypatch, tmp_path):
     # 第 1 天 10 元买 100 股（收 10），第 2 天收 11，第 3 天 11 元再买 100 股（收 12），第 4 天收 9
     # 时间加权 = 1.0 × 1.1 × (2400 / 2200) × (1800 / 2400) − 1 = −10%
     days = ["2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "buy", days[2], shares=100, price=11)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11, 12, 9]))}, days[-1]))
-    assert g["currency"] == "CNY" and g["market"] == "a_share"
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "buy", days[2], shares=100, price=11)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11, 12, 9]))}, days[-1]))
+    assert g["currency"] == "USD" and g["market"] == "us_equity"
     assert g["twr"] == pytest.approx(-0.1, abs=1e-6)
     assert (g["invested"], g["proceeds"], g["end_value"], g["gain"]) == (2100, 0, 900 * 2, -300)
     assert g["start"] == days[0] and g["end"] == days[-1] and g["span_days"] == 3
@@ -122,22 +122,22 @@ def test_hand_calculated_twr_with_mid_period_buy(monkeypatch, tmp_path):
 
 def test_annualized_only_from_one_year(monkeypatch, tmp_path):
     days = bdays("2024-01-02", "2026-01-02")
-    trades = [tr("600519", "buy", days[0], shares=100, price=10)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": walk(days, 10, 12.1)}, days[-1]))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": walk(days, 10, 12.1)}, days[-1]))
     span = (date(2026, 1, 2) - date(2024, 1, 2)).days
     assert g["span_days"] == span and g["twr"] == pytest.approx(0.21, abs=1e-6)
     assert g["twr_annualized"] == pytest.approx(1.21 ** (365 / span) - 1, abs=1e-6)
     assert g["xirr"] == pytest.approx(1.21 ** (365 / span) - 1, abs=1e-6), "只有一笔投入：资金加权年化 = 时间加权年化"
     assert g["mwr_period"] == pytest.approx(0.21, abs=1e-6)
     days = bdays("2025-01-02", "2025-12-31")   # 363 天
-    g = only(run(monkeypatch, tmp_path, [tr("600519", "buy", days[0], shares=100, price=10)], {"600519.SH": walk(days, 10, 11)}, days[-1]))
+    g = only(run(monkeypatch, tmp_path, [tr("AAPL", "buy", days[0], shares=100, price=10)], {"AAPL": walk(days, 10, 11)}, days[-1]))
     assert g["span_days"] == 363 and g["twr_annualized"] is None and g["xirr"] is None
 
 
 def test_buy_fee_counts_as_money_in(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10, fee=5)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[-1]))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10, fee=5)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[-1]))
     assert g["twr"] == pytest.approx(1000 / 1005 * 1.1 - 1, abs=1e-6)
     assert (g["invested"], g["fees"], g["gain"]) == (1005, 5, 95)
 
@@ -145,26 +145,26 @@ def test_buy_fee_counts_as_money_in(monkeypatch, tmp_path):
 def test_blank_fee_counts_as_zero_and_says_so(monkeypatch, tmp_path):
     """没填费用按 0 算，要说出来（只说笔数）；填了 0 的是真免佣，不提醒。"""
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "buy", days[1], shares=100, price=10, fee=0),
-              tr("600519", "sell", days[2], shares=50, price=11, fee=None)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 10, 11]))}, days[-1]))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "buy", days[1], shares=100, price=10, fee=0),
+              tr("AAPL", "sell", days[2], shares=50, price=11, fee=None)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 10, 11]))}, days[-1]))
     assert g["fees"] == 0 and g["trades_without_fee"] == 2
     assert [n for n in g["notes"] if "没填费用" in n] == ["有 2 笔买卖没填费用，按 0 算：费用合计偏少，收益率可能偏高；补上费用后会更准"]
-    g = only(run(monkeypatch, tmp_path, [tr("600519", "buy", days[0], shares=100, price=10, fee=0)], {"600519.SH": dict(zip(days, [10, 10, 11]))}, days[-1]))
+    g = only(run(monkeypatch, tmp_path, [tr("AAPL", "buy", days[0], shares=100, price=10, fee=0)], {"AAPL": dict(zip(days, [10, 10, 11]))}, days[-1]))
     assert g["trades_without_fee"] == 0 and not [n for n in g["notes"] if "没填费用" in n]
 
 
 def test_opening_enters_at_that_days_close_not_at_cost(monkeypatch, tmp_path):
     # 迁移来的旧记录：成本 5 元是多年前的，日期是迁移当天 —— 按成本计入会凭空多出一天 +100%
     days = ["2026-03-02", "2026-03-03"]
-    trades = [tr("600519", "opening", days[0], shares=100, price=5)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[-1]))
+    trades = [tr("AAPL", "opening", days[0], shares=100, price=5)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[-1]))
     assert g["twr"] == pytest.approx(0.1, abs=1e-9)
     assert (g["invested"], g["gain"]) == (1000, 100)
-    assert g["notes"] == ["区间只有 1 天，不满一年：不给年化数字（短期涨跌年化后会被放大），看区间收益", "A 股用不复权价，送转按流水里记的比例换算股数"]
+    assert g["notes"] == ["区间只有 1 天，不满一年：不给年化数字（短期涨跌年化后会被放大），看区间收益", "美股价格是拆股已调整价，按流水里记的送转拆股还原成当时的实际价；拆股没记会让拆股前的市值算错"]
     res = P.build({"trades": trades, "as_of": days[-1]}, tmp_path)
     assert res["notes"] == list(P.METHOD_NOTES) and any("期初持仓按当天收盘价计入" in n for n in res["notes"]), "共用口径只在顶层给一份"
-    one = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[0]))
+    one = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[0]))
     assert one["span_days"] == 0 and one["twr"] == 0 and one["mwr_period"] is None
     assert one["notes"][0] == "流水从 2026-03-02 才开始，还没有下一个交易日可比，收益率从下一个交易日起才有变化"
 
@@ -225,29 +225,10 @@ def test_ghostfolio_baln_buy_and_buy(monkeypatch, tmp_path):
 
 # ---------------------------------------------------------------- 送转与拆股
 
-def test_a_share_recorded_bonus_shares(monkeypatch, tmp_path):
-    days = ["2026-03-02", "2026-03-03"]
-    series = {"600519.SH": dict(zip(days, [20, 10.5]))}   # 不复权价：10 送 10 除权
-    trades = [tr("600519", "opening", days[0], shares=100, price=1), tr("600519", "split", days[1], ratio=2)]
-    g = only(run(monkeypatch, tmp_path, trades, series, days[-1]))
-    assert g["twr"] == pytest.approx(0.05, abs=1e-9) and g["end_value"] == 2100
-    assert g["warnings"] == []
-
-
-def test_a_share_unrecorded_bonus_shares_warns(monkeypatch, tmp_path):
-    days = ["2026-03-02", "2026-03-03"]
-    series = {"600519.SH": dict(zip(days, [20, 10.5]))}
-    trades = [tr("600519", "opening", days[0], shares=100, price=1, name="贵州茅台")]
-    g = only(run(monkeypatch, tmp_path, trades, series, days[-1]))
-    assert g["twr"] == pytest.approx(-0.475, abs=1e-9), "没记送转：市值按 100 股算，照实给出（同时提醒）"
-    assert len(g["warnings"]) == 1
-    assert "贵州茅台 2026-03-03" in g["warnings"][0] and "像是送转" in g["warnings"][0]
-
-
 def test_jump_while_not_held_does_not_warn(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    series = {"600519.SH": dict(zip(days, [10, 10.5, 11])), "000001.SZ": dict(zip(days, [20, 20, 10]))}
-    trades = [tr("600519", "buy", days[0], shares=100, price=10),
+    series = {"AAPL": dict(zip(days, [10, 10.5, 11])), "000001.SZ": dict(zip(days, [20, 20, 10]))}
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10),
               tr("000001", "buy", days[0], shares=100, price=20), tr("000001", "sell", days[1], shares=100, price=20)]
     g = only(run(monkeypatch, tmp_path, trades, series, days[-1]))
     assert g["warnings"] == [], "已经卖光的那只后来价格断崖，不影响市值，不提醒"
@@ -256,10 +237,10 @@ def test_jump_while_not_held_does_not_warn(monkeypatch, tmp_path):
 def test_hk_split_adjusted_prices_are_restored_with_recorded_split(monkeypatch, tmp_path):
     # Yahoo 给的是拆股已调整价：实际 400 / 410 / 拆 1 变 5 后 84 → 调整后 80 / 82 / 84
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    series = {"00700.HK": dict(zip(days, [80, 82, 84]))}
-    trades = [tr("00700.HK", "buy", days[0], shares=100, price=400), tr("00700.HK", "split", days[2], ratio=5)]
+    series = {"AAPL": dict(zip(days, [80, 82, 84]))}
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=400), tr("AAPL", "split", days[2], ratio=5)]
     g = only(run(monkeypatch, tmp_path, trades, series, days[-1]))
-    assert g["currency"] == "HKD"
+    assert g["currency"] == "USD"
     assert g["twr"] == pytest.approx(0.05, abs=1e-9)
     assert (g["invested"], g["end_value"], g["gain"]) == (40000, 42000, 2000)
     assert any("拆股已调整价" in n for n in g["notes"])
@@ -268,9 +249,9 @@ def test_hk_split_adjusted_prices_are_restored_with_recorded_split(monkeypatch, 
 def test_hk_split_restore_matters_when_money_moves_before_the_split(monkeypatch, tmp_path):
     # 单笔买入时中间几天的市值会在连乘里约掉；拆股前再加仓一笔，没还原就会算错
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    series = {"00700.HK": dict(zip(days, [80, 82, 84]))}   # 实际 400 / 410 / 拆 1 变 5 后 84
-    trades = [tr("00700.HK", "buy", days[0], shares=100, price=400), tr("00700.HK", "buy", days[1], shares=100, price=410),
-              tr("00700.HK", "split", days[2], ratio=5)]
+    series = {"AAPL": dict(zip(days, [80, 82, 84]))}   # 实际 400 / 410 / 拆 1 变 5 后 84
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=400), tr("AAPL", "buy", days[1], shares=100, price=410),
+              tr("AAPL", "split", days[2], ratio=5)]
     monkeypatch.setattr(P.kline, "build", fake(series))
     g = P.build({"trades": trades, "as_of": days[-1], "charts": True}, tmp_path)["groups"][0]
     assert g["twr"] == pytest.approx(84000 / 81000 - 1, abs=1e-6)
@@ -279,14 +260,15 @@ def test_hk_split_restore_matters_when_money_moves_before_the_split(monkeypatch,
 
 # ---------------------------------------------------------------- 分组、缺口、窗口
 
-def test_currencies_are_separate_groups(monkeypatch, tmp_path):
+def test_non_us_symbols_are_gaps_and_us_still_computes(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
-    series = {"600519.SH": dict(zip(days, [10, 11])), "AAPL": dict(zip(days, [200, 210])), "00700.HK": dict(zip(days, [400, 380]))}
+    series = {"AAPL": dict(zip(days, [200, 210]))}
     trades = [tr("AAPL", "buy", days[0], shares=1, price=200), tr("600519", "buy", days[0], shares=100, price=10),
               tr("00700.HK", "buy", days[0], shares=100, price=400)]
     res = run(monkeypatch, tmp_path, trades, series, days[-1])
-    assert [g["currency"] for g in res["groups"]] == ["CNY", "HKD", "USD"]
-    assert [g["twr"] for g in res["groups"]] == [pytest.approx(0.1), pytest.approx(-0.05), pytest.approx(0.05)]
+    assert [g["currency"] for g in res["groups"]] == ["USD"]
+    assert res["groups"][0]["twr"] == pytest.approx(0.05)
+    assert {g["symbol"] for g in res["gaps"]} == {"600519", "00700.HK"}
 
 
 def test_symbol_without_prices_is_excluded_not_valued_at_cost(monkeypatch, tmp_path):
@@ -316,8 +298,8 @@ def test_unrecognized_code_goes_to_gaps(monkeypatch, tmp_path):
 
 def test_trades_older_than_price_history_start_from_first_price(monkeypatch, tmp_path):
     days = ["2021-01-04", "2021-01-05", "2021-01-06"]
-    trades = [tr("600519", "buy", "2019-01-02", shares=100, price=5), tr("600519", "dividend", "2020-06-01", amount=30)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [8, 8.4, 8.8]))}, "2021-01-06"))
+    trades = [tr("AAPL", "buy", "2019-01-02", shares=100, price=5), tr("AAPL", "dividend", "2020-06-01", amount=30)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [8, 8.4, 8.8]))}, "2021-01-06"))
     assert g["start"] == "2021-01-04"
     assert (g["invested"], g["dividends"], g["end_value"], g["gain"]) == (800, 0, 880, 80), "起算日之前的买入和分红不算，持仓按那天收盘价计入"
     assert g["twr"] == pytest.approx(0.1)
@@ -328,8 +310,8 @@ def test_late_listed_stock_does_not_push_the_whole_group_start(monkeypatch, tmp_
     # 审查发现：上市前申购的新股（第一根价格晚于第一笔买入）曾把整组起算日推到它上市那天，老持仓三年的收益全丢
     old = {d: 10.0 for d in bdays("2023-01-02", "2026-01-02")}
     ipo = {d: 20.0 for d in bdays("2025-12-15", "2026-01-02")}
-    trades = [tr("600000", "buy", "2023-01-02", shares=1000, price=10), tr("688999", "buy", "2025-12-05", shares=500, price=15, name="新股")]
-    g = only(run(monkeypatch, tmp_path, trades, {"600000.SH": old, "688999.SH": ipo}, "2026-01-02", charts=True))
+    trades = [tr("AAPL", "buy", "2023-01-02", shares=1000, price=10), tr("MSFT", "buy", "2025-12-05", shares=500, price=15, name="新股")]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": old, "MSFT": ipo}, "2026-01-02", charts=True))
     assert g["start"] == "2023-01-02" and g["invested"] == 17500
     s = g["ui_only"]["series"]
     assert s["value"][s["dates"].index("2025-12-08")] == 17500, "上市前按成交价计市值"
@@ -341,8 +323,8 @@ def test_late_listed_stock_does_not_push_the_whole_group_start(monkeypatch, tmp_
 def test_pre_listing_value_follows_a_split_recorded_before_listing(monkeypatch, tmp_path):
     # 上市前按成交价计市值时，这中间记了送转：股数变了，每股价也要跟着除，市值不凭空翻倍
     days = bdays("2025-12-15", "2025-12-17")
-    trades = [tr("00700.HK", "buy", "2025-12-05", shares=100, price=10), tr("00700.HK", "split", "2025-12-10", ratio=2)]
-    g = only(run(monkeypatch, tmp_path, trades, {"00700.HK": dict(zip(days, [5, 5, 5]))}, days[-1], charts=True))
+    trades = [tr("AAPL", "buy", "2025-12-05", shares=100, price=10), tr("AAPL", "split", "2025-12-10", ratio=2)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [5, 5, 5]))}, days[-1], charts=True))
     s = g["ui_only"]["series"]
     assert [s["value"][s["dates"].index(d)] for d in ("2025-12-05", "2025-12-10", "2025-12-15")] == [1000, 1000, 1000]
     assert g["twr"] == pytest.approx(0, abs=1e-12)
@@ -351,13 +333,13 @@ def test_pre_listing_value_follows_a_split_recorded_before_listing(monkeypatch, 
 def test_price_history_cut_short_far_from_buy_still_moves_start(monkeypatch, tmp_path):
     # 最早的价格明显晚于窗口起点、但离第一笔买入超过两个月：不当新股按成交价凑，照旧从有价格那天起算
     days = bdays("2024-01-02", "2024-01-05")
-    trades = [tr("600519", "buy", "2023-06-01", shares=100, price=5)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [8, 8, 8, 8.8]))}, days[-1]))
+    trades = [tr("AAPL", "buy", "2023-06-01", shares=100, price=5)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [8, 8, 8, 8.8]))}, days[-1]))
     assert g["start"] == "2024-01-02" and g["invested"] == 800 and g["twr"] == pytest.approx(0.1)
     # 最早的价格就在取价窗口起点：是窗口截断，哪怕买入只早一个月也不按成交价凑
     days = bdays("2021-01-04", "2021-01-07")
-    trades = [tr("600519", "buy", "2020-12-01", shares=100, price=5)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [8, 8, 8, 8.8]))}, days[-1], window="2021-01-01"))
+    trades = [tr("AAPL", "buy", "2020-12-01", shares=100, price=5)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [8, 8, 8, 8.8]))}, days[-1], window="2021-01-01"))
     assert g["start"] == "2021-01-04" and g["invested"] == 800
 
 
@@ -366,9 +348,9 @@ def test_span_starts_at_first_money_in_not_at_price_window(monkeypatch, tmp_path
     hist = {d: 10.0 for d in bdays("2021-01-04", "2024-12-31")}
     later = bdays("2025-01-02", "2026-01-01")
     hist.update({d: 100 + 20 * i / (len(later) - 1) for i, d in enumerate(later)})
-    trades = [tr("600000", "buy", "2019-03-01", shares=100, price=10), tr("600000", "sell", "2019-06-03", shares=100, price=10),
-              tr("600000", "dividend", "2021-03-01", amount=50), tr("600000", "buy", "2025-01-02", shares=100, price=100)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600000.SH": hist}, "2026-01-01"))
+    trades = [tr("AAPL", "buy", "2019-03-01", shares=100, price=10), tr("AAPL", "sell", "2019-06-03", shares=100, price=10),
+              tr("AAPL", "dividend", "2021-03-01", amount=50), tr("AAPL", "buy", "2025-01-02", shares=100, price=100)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": hist}, "2026-01-01"))
     assert (g["start"], g["span_days"]) == ("2025-01-02", 364)
     assert (g["invested"], g["dividends"], g["end_value"]) == (10000, 0, 12000)
     assert g["twr"] == pytest.approx(0.2) and g["mwr_period"] == pytest.approx(0.2)
@@ -379,9 +361,9 @@ def test_span_starts_at_first_money_in_not_at_price_window(monkeypatch, tmp_path
 
 def test_group_with_no_money_in_inside_the_window_is_not_ok(monkeypatch, tmp_path):
     hist = {d: 10.0 for d in bdays("2021-01-04", "2021-03-05")}
-    trades = [tr("600000", "buy", "2019-03-01", shares=100, price=8), tr("600000", "sell", "2019-06-03", shares=100, price=12),
-              tr("600000", "dividend", "2021-03-01", amount=50)]
-    g = run(monkeypatch, tmp_path, trades, {"600000.SH": hist}, "2021-03-05")["groups"][0]
+    trades = [tr("AAPL", "buy", "2019-03-01", shares=100, price=8), tr("AAPL", "sell", "2019-06-03", shares=100, price=12),
+              tr("AAPL", "dividend", "2021-03-01", amount=50)]
+    g = run(monkeypatch, tmp_path, trades, {"AAPL": hist}, "2021-03-05")["groups"][0]
     assert g["ok"] is False and "买卖都早于能取到的价格" in g["reason"] and "twr" not in g
     g = run(monkeypatch, tmp_path, [tr("AAPL", "dividend", "2026-03-02", amount=5)], {"AAPL": {"2026-03-02": 200}}, "2026-03-02")["groups"][0]
     assert g["ok"] is False and "只有分红或送转" in g["reason"]
@@ -390,28 +372,26 @@ def test_group_with_no_money_in_inside_the_window_is_not_ok(monkeypatch, tmp_pat
 def test_symbols_sold_out_before_the_window_are_not_fetched_or_counted(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
     calls = []
-    trades = [tr("600000", "buy", "2019-03-01", shares=100, price=8), tr("600000", "sell", "2019-06-03", shares=100, price=12),
-              tr("600519", "buy", days[0], shares=100, price=10)]
+    trades = [tr("IBM", "buy", "2019-03-01", shares=100, price=8), tr("IBM", "sell", "2019-06-03", shares=100, price=12),
+              tr("AAPL", "buy", days[0], shares=100, price=10)]
     monkeypatch.setattr(P, "MAX_SYMBOLS", 1)
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[-1], calls=calls))
-    assert [c["symbol"] for c in calls] == ["600519.SH"], "早已卖光的不取价、不占只数上限"
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[-1], calls=calls))
+    assert [c["symbol"] for c in calls] == ["AAPL"], "早已卖光的不取价、不占只数上限"
     assert "有 1 只在 2021-01-04 之前就已卖光（早于能取到的价格），没算进收益率" in g["notes"]
     g = run(monkeypatch, tmp_path, trades[:2], {}, days[-1])["groups"][0]
     assert g["ok"] is False and "约 5 年前" in g["reason"]
 
 
-def test_symbol_cap_is_per_group_and_other_groups_still_compute(monkeypatch, tmp_path):
+def test_symbol_cap_stops_the_only_group(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
     calls = []
-    series = {"600519.SH": dict(zip(days, [10, 11])), "AAPL": dict(zip(days, [200, 210])), "MSFT": dict(zip(days, [400, 400]))}
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("AAPL", "buy", days[0], shares=1, price=200),
-              tr("MSFT", "buy", days[0], shares=1, price=400)]
+    series = {"AAPL": dict(zip(days, [10, 11])), "MSFT": dict(zip(days, [400, 400]))}
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("MSFT", "buy", days[0], shares=1, price=400)]
     monkeypatch.setattr(P, "MAX_SYMBOLS", 1)
     res = run(monkeypatch, tmp_path, trades, series, days[-1], calls=calls)
-    a, us = res["groups"]
-    assert a["ok"] and a["twr"] == pytest.approx(0.1)
-    assert us["ok"] is False and us["reason"] == "这一组近 5 年有流水或还持有的有 2 只，一次最多算 1 只，算不了"
-    assert [c["symbol"] for c in calls] == ["600519.SH"], "超了上限的那一组不取价"
+    assert len(res["groups"]) == 1 and res["groups"][0]["ok"] is False
+    assert res["groups"][0]["reason"] == "这一组近 5 年有流水或还持有的有 2 只，一次最多算 1 只，算不了"
+    assert calls == [], "超了上限的那一组不取价"
 
 
 def test_us_split_recorded_while_flat_still_restores_older_prices(monkeypatch, tmp_path):
@@ -441,8 +421,8 @@ def test_todays_bar_is_flagged_as_maybe_intraday(monkeypatch, tmp_path):
 
 def test_trades_after_as_of_are_ignored(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "sell", days[2], shares=100, price=12)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11, 12]))}, days[1]))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "sell", days[2], shares=100, price=12)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11, 12]))}, days[1]))
     assert g["end"] == days[1] and g["end_value"] == 1100 and g["proceeds"] == 0
 
 
@@ -467,9 +447,9 @@ def test_split_not_yet_effective_does_not_restore_prices(monkeypatch, tmp_path):
 
 def test_dividend_after_selling_out_is_noted(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03", "2026-03-04"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "sell", days[1], shares=100, price=11),
-              tr("600519", "dividend", days[2], amount=20)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11, 11]))}, days[-1]))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "sell", days[1], shares=100, price=11),
+              tr("AAPL", "dividend", days[2], amount=20)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11, 11]))}, days[-1]))
     assert g["twr"] == pytest.approx(0.1), "清仓后到账的分红没有本金可比，时间加权里不算"
     assert g["gain"] == 120 and g["end"] == days[2]
     assert "有 1 笔分红在清仓以后才到账，没有本金可比，时间加权收益里没算；资金加权和区间盈亏里算了" in g["notes"]
@@ -477,8 +457,8 @@ def test_dividend_after_selling_out_is_noted(monkeypatch, tmp_path):
 
 def test_bad_trades_are_skipped_and_reported(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "sell", days[1], shares=500, price=11)]
-    res = run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[-1])
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "sell", days[1], shares=500, price=11)]
+    res = run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[-1])
     assert [s["why"] for s in res["skipped"]] == ["卖出 500 股,超过当时持有的 100 股(之前的买入或送转可能没录)"]
     assert only(res)["end_value"] == 1100
 
@@ -486,9 +466,9 @@ def test_bad_trades_are_skipped_and_reported(monkeypatch, tmp_path):
 def test_prices_fetched_unadjusted_once_per_symbol(monkeypatch, tmp_path):
     days = ["2026-03-02", "2026-03-03"]
     calls = []
-    trades = [tr("600519", "buy", days[0], shares=100, price=10), tr("600519", "buy", days[1], shares=100, price=11)]
-    run(monkeypatch, tmp_path, trades, {"600519.SH": dict(zip(days, [10, 11]))}, days[-1], calls=calls)
-    assert calls == [{"symbol": "600519.SH", "period": "day", "adjust": "none", "charts": True}]
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10), tr("AAPL", "buy", days[1], shares=100, price=11)]
+    run(monkeypatch, tmp_path, trades, {"AAPL": dict(zip(days, [10, 11]))}, days[-1], calls=calls)
+    assert calls == [{"symbol": "AAPL", "period": "day", "adjust": "none", "charts": True}]
 
 
 # ---------------------------------------------------------------- 入参与 JSON 入口
@@ -512,8 +492,8 @@ def _main(monkeypatch, capsys, payload):
 
 def test_main_json_entry(monkeypatch, capsys):
     days = ["2026-03-02", "2026-03-03"]
-    monkeypatch.setattr(P.kline, "build", fake({"600519.SH": dict(zip(days, [10, 11]))}))
-    trades = [tr("600519", "buy", days[0], shares=100, price=10)]
+    monkeypatch.setattr(P.kline, "build", fake({"AAPL": dict(zip(days, [10, 11]))}))
+    trades = [tr("AAPL", "buy", days[0], shares=100, price=10)]
     out = _main(monkeypatch, capsys, json.dumps({"trades": trades, "as_of": days[-1]}))
     assert out["ok"] and out["result"]["groups"][0]["twr"] == pytest.approx(0.1)
     assert "ui_only" not in out["result"]["groups"][0], "不要图时不带逐日序列"

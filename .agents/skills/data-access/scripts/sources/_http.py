@@ -347,9 +347,9 @@ def us_ticker_for(source: str, ticker: str) -> str:
 
 
 def em_secid_global(symbol: str, market: str) -> str:
-    """东财 push2 secid:美股 105/106/107 前缀(按交易所,先试 105 NASDAQ / 106 NYSE / 107 AMEX),港股 116。"""
-    if market == "HK":
-        return f"116.{norm_hk(symbol)}"
+    """东财 push2 secid:美股 105 前缀(NASDAQ;解析不到交易所时的默认)。"""
+    if market != "US":
+        raise ValueError("market 只能是 US")
     return f"105.{assert_us_ticker(symbol)}"
 
 

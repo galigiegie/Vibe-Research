@@ -19,17 +19,17 @@ const fail = (text: string) => {
 
 test("表格导入:券商导出的列名、类型、日期、千分位都认;结果与手动记一笔同一套检查;报原文行号和没用上的列", () => {
   const csv = "﻿成交日期,业务名称,证券代码,证券名称,成交数量,成交价格(元),手续费,成交金额,股东代码\r\n"
-    + "2025/1/2,证券买入,600519,贵州茅台,\"1,000\",1500.5,5,\"1,500,500\",A123\r\n"
+    + "2025/1/2,证券买入,AAPL,贵州茅台,\"1,000\",1500.5,5,\"1,500,500\",A123\r\n"
     + "\r\n"
-    + "20250103,证券卖出,600519,贵州茅台,200,1600,3,,A123\r\n"
-    + "2025-01-04 09:30:00,红利入账,600519,贵州茅台,,,,,A123\r\n";
+    + "20250103,证券卖出,AAPL,贵州茅台,200,1600,3,,A123\r\n"
+    + "2025-01-04 09:30:00,红利入账,AAPL,贵州茅台,,,,,A123\r\n";
   const r = ok(csv);
   assert.equal(r.delimiter, ",");
   assert.deepEqual(r.unused, ["成交金额", "股东代码"]);
   assert.deepEqual(r.rows.map((x) => x.line), [2, 4, 5], "行号按原文算(含表头、空行)");
-  assert.deepEqual(r.rows[0]!.record, { symbol: "600519", type: "buy", date: "2025-01-02", shares: 1000, price: 1500.5, fee: 5, name: "贵州茅台" });
+  assert.deepEqual(r.rows[0]!.record, { symbol: "AAPL", type: "buy", date: "2025-01-02", shares: 1000, price: 1500.5, fee: 5, name: "贵州茅台" });
   // 与手动记一笔同一套检查:结果和 tradeRecord 一字不差
-  const same = tradeRecord({ ...emptyTradeForm("sell"), symbol: "600519", name: "贵州茅台", date: "2025-01-03", shares: "200", price: "1600", fee: "3" });
+  const same = tradeRecord({ ...emptyTradeForm("sell"), symbol: "AAPL", name: "贵州茅台", date: "2025-01-03", shares: "200", price: "1600", fee: "3" });
   assert.ok("record" in same);
   assert.deepEqual(r.rows[1]!.record, same.record);
   // 分红要的是到账金额:这份表没有「金额」列(成交金额是买卖的总额,不当分红金额),照实报缺
@@ -38,27 +38,28 @@ test("表格导入:券商导出的列名、类型、日期、千分位都认;结
 });
 
 test("表格导入:从表格软件复制来的制表符分隔也认;引号里的逗号、换行、两个引号都按原样", () => {
-  const tsv = "日期\t类型\t代码\t数量\t价格\t备注\n2025-02-03\t买入\t00700.HK\t200\t380\t第一笔\n2025-02-04\t买\tsh600000\t100\t8\t";
+  const tsv = "日期\t类型\t代码\t数量\t价格\t备注\n2025-02-03\t买入\tMSFT\t200\t380\t第一笔\n2025-02-04\t买\tAAPL\t100\t8\t";
   const r = ok(tsv);
   assert.equal(r.delimiter, "\t");
-  assert.deepEqual(r.rows.map((x) => x.record?.symbol), ["00700.HK", "600000"]);
+  assert.deepEqual(r.rows.map((x) => x.record?.symbol), ["MSFT", "AAPL"]);
   const q = ok('日期,类型,代码,数量,价格,备注\n2025-02-03,买入,AAPL,10,200,"他说:""先看财报"",再说,\n第二行"\n2025-02-05,卖出,AAPL,5,210,');
   assert.equal(q.rows[0]!.record!.note, '他说:"先看财报",再说,\n第二行');
   assert.deepEqual(q.rows.map((x) => x.line), [2, 4], "引号里的换行不算新的一行,但后面的行号照原文");
   assert.deepEqual(splitTable('a,"b,c"\n', ","), [{ line: 1, cells: ["a", "b,c"] }]);
 });
 
-test("🔴 表格导入:1–5 位纯数字代码一律拒(表格软件把开头的 0 吃掉了,分不清 A 股还是港股);写全的照常认", () => {
-  const r = ok("日期,类型,代码,数量,价格\n2025-01-02,买入,1,100,10\n2025-01-02,买入,700,100,10\n2025-01-02,买入,00700,100,10\n2025-01-02,买入,000001,100,10\n2025-01-02,买入,700.HK,100,10\n2025-01-02,买入,600519.SH,100,10");
+test("纯数字代码和带交易所后缀的代码不导入，美股代码可以", () => {
+  const r = ok("日期,类型,代码,数量,价格\n2025-01-02,买入,1,100,10\n2025-01-02,买入,700,100,10\n2025-01-02,买入,00700,100,10\n2025-01-02,买入,000001,100,10\n2025-01-02,买入,700.HK,100,10\n2025-01-02,买入,AAPL,100,10");
   for (const row of r.rows.slice(0, 3)) {
     assert.equal(row.record, null, row.cells.symbol);
-    assert.match(row.error!, /表格软件常把开头的 0 去掉.*写满 6 位.*00700\.HK/);
+    assert.match(row.error!, /请写美股代码/);
   }
-  assert.deepEqual(r.rows.slice(3).map((x) => x.record?.symbol), ["000001", "00700.HK", "600519"]);
+  for (const row of r.rows.slice(3, 5)) assert.match(row.error!, /美股代码/);
+  assert.equal(r.rows[5]!.record?.symbol, "AAPL");
 });
 
 test("表格导入:类型认不出、数字不对、负数都逐行报原因(负数不取绝对值);日期各种写法", () => {
-  const r = ok("日期,类型,代码,数量,价格,费用\n2025-01-02,转入,600519,100,10,\n2025-01-02,卖出,600519,-100,10,\n2025-01-02,买入,600519,100,十元,\n2025-02-30,买入,600519,100,10,\n2025-01-02,买入,600519,100,10,-1");
+  const r = ok("日期,类型,代码,数量,价格,费用\n2025-01-02,转入,AAPL,100,10,\n2025-01-02,卖出,AAPL,-100,10,\n2025-01-02,买入,AAPL,100,十元,\n2025-02-30,买入,AAPL,100,10,\n2025-01-02,买入,AAPL,100,10,-1");
   assert.match(r.rows[0]!.error!, /类型「转入」不认识/);
   assert.match(r.rows[1]!.error!, /卖出数量要大于 0/);
   assert.match(r.rows[2]!.error!, /成交价要大于 0/);
@@ -69,9 +70,9 @@ test("表格导入:类型认不出、数字不对、负数都逐行报原因(负
 });
 
 test("表格导入:表头缺列、两列同名、超过上限整体报错;上限那一档能过;空内容报错", () => {
-  assert.match(fail("代码,数量\n600519,100"), /至少要有「日期」「类型」这几列/);
-  assert.match(fail("日期,类型,代码,成交价,价格\n2025-01-02,买入,600519,1,1"), /有两列都是「价格」:第 4 列和第 5 列/);
-  const row = "\n2025-01-02,买入,600519,1,1";
+  assert.match(fail("代码,数量\nAAPL,100"), /至少要有「日期」「类型」这几列/);
+  assert.match(fail("日期,类型,代码,成交价,价格\n2025-01-02,买入,AAPL,1,1"), /有两列都是「价格」:第 4 列和第 5 列/);
+  const row = "\n2025-01-02,买入,AAPL,1,1";
   assert.match(fail(`日期,类型,代码,数量,价格${row.repeat(CSV_MAX_ROWS + 1)}`), /一次最多导入 1000 行,这份有 1001 行/);
   assert.equal(ok(`日期,类型,代码,数量,价格${row.repeat(CSV_MAX_ROWS)}`).rows.length, CSV_MAX_ROWS);
   assert.match(fail("  \n\n"), /没有内容/);
@@ -80,22 +81,22 @@ test("表格导入:表头缺列、两列同名、超过上限整体报错;上限
 
 test("表格导入:模板每一行都能直接过检查(用户照着改不会先撞错)", () => {
   const r = ok(TRADE_CSV_TEMPLATE);
-  assert.equal(r.rows.length, 6);
-  assert.deepEqual(r.rows.map((x) => x.error), Array(6).fill(null));
-  assert.deepEqual(r.rows.map((x) => x.record!.type), ["opening", "split", "buy", "buy", "sell", "dividend"]);
+  assert.equal(r.rows.length, 5);
+  assert.deepEqual(r.rows.map((x) => x.error), Array(5).fill(null));
+  assert.deepEqual(r.rows.map((x) => x.record!.type), ["opening", "split", "buy", "sell", "dividend"]);
   assert.deepEqual(r.unused, []);
 });
 
 test("读文件:UTF-8(带不带 BOM)直接读;GBK 编码的中文 CSV 也读得出;Excel 工作簿说清楚要另存为 CSV", () => {
   const u = decodeTableFile(new TextEncoder().encode("﻿日期,类型\n"));
   assert.deepEqual(u, { text: "日期,类型\n" });
-  // 「日期,类型,代码,数量,价格\n2025-01-02,买入,600519,100,10」的 GBK 字节
+  // 「日期,类型,代码,数量,价格\n2025-01-02,买入,AAPL,100,10」的 GBK 字节
   const gbk = Uint8Array.from([0xc8, 0xd5, 0xc6, 0xda, 0x2c, 0xc0, 0xe0, 0xd0, 0xcd, 0x2c, 0xb4, 0xfa, 0xc2, 0xeb, 0x2c, 0xca, 0xfd, 0xc1, 0xbf, 0x2c, 0xbc, 0xdb, 0xb8, 0xf1, 0x0a,
-    ...new TextEncoder().encode("2025-01-02,"), 0xc2, 0xf2, 0xc8, 0xeb, ...new TextEncoder().encode(",600519,100,10")]);
+    ...new TextEncoder().encode("2025-01-02,"), 0xc2, 0xf2, 0xc8, 0xeb, ...new TextEncoder().encode(",AAPL,100,10")]);
   const g = decodeTableFile(gbk);
   assert.ok("text" in g);
-  assert.equal(g.text, "日期,类型,代码,数量,价格\n2025-01-02,买入,600519,100,10");
-  assert.deepEqual(ok(g.text).rows[0]!.record, { symbol: "600519", type: "buy", date: "2025-01-02", shares: 100, price: 10 });
+  assert.equal(g.text, "日期,类型,代码,数量,价格\n2025-01-02,买入,AAPL,100,10");
+  assert.deepEqual(ok(g.text).rows[0]!.record, { symbol: "AAPL", type: "buy", date: "2025-01-02", shares: 100, price: 10 });
   const x = decodeTableFile(Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 0]));
   assert.ok("error" in x && /另存为 CSV/.test(x.error));
 });
@@ -111,7 +112,7 @@ test("导入走后端整批写入,带回新视图直接拼持仓数据(不再多
   backend.fetch = async (endpoint) => { throw new Error(`不该取 ${endpoint}`); };
   backend.ledger = async () => ({ records: {} }) as never;
   try {
-    const rows = [{ symbol: "600519", type: "buy", date: "2025-01-02", shares: 1, price: 1 }];
+    const rows = [{ symbol: "AAPL", type: "buy", date: "2025-01-02", shares: 1, price: 1 }];
     const r = await api.importTrades(rows, "fifo");
     assert.deepEqual(r.imported, { backup: "ledger/持仓导入备份-2026-10-09", imported: 2 });
     assert.equal(r.data.method, "fifo");

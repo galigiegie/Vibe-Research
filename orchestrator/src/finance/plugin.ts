@@ -73,12 +73,12 @@ export const FINANCE_PLUGIN: Plugin = {
 
   evidence: {
     /** 证券市场代码 */
-    markets: ["SH", "SZ", "BJ", "CN", "US", "HK", "TW"],
+    markets: ["SH", "SZ", "BJ", "CN", "US", "TW"],
     /** 复权口径:前复权 / 后复权 / 不复权 / 不适用 */
     adjustments: ["none", "qfq", "hfq", "not_applicable"],
     /** 这些区域码**可以**带全市场读数(大宗、DRAM 现货这类) */
-    marketWideCodes: ["CN", "US", "HK"],
-    /** CN **只**用于全市场读数:A 股个股用 SH / SZ / BJ,美股港股则是个股与全市场共用同一代码 */
+    marketWideCodes: ["CN", "US"],
+    /** CN **只**用于全市场读数:美股则是个股与全市场共用同一代码 */
     marketWideOnlyCodes: ["CN"],
   },
 
@@ -89,8 +89,8 @@ export const FINANCE_PLUGIN: Plugin = {
   roles: FINANCE_ROLES,
   /** 语义槽位表(每阶段每个计算函数"输入该怎么选") */
   semanticSlots: FINANCE_SLOTS,
-  /** 港股 / 美股另一套必需计算与槽位(按公告日筛过的累计值、不披露扣非、一致预期只到 T+1、币种换算) */
-  regionContracts: { US: GLOBAL_CONTRACT, HK: GLOBAL_CONTRACT },
+  /** 美股另一套必需计算与槽位(按公告日筛过的累计值、不披露扣非、一致预期只到 T+1、币种换算)。市场表留着,以后加加密等市场时再挂一份契约。 */
+  regionContracts: { US: GLOBAL_CONTRACT },
   roleSourceFns: FINANCE_ROLE_SOURCE_FNS,
   /** "报价是否陈旧"的判定:交易日历 / 盘前 / 停牌 */
   quoteDecision: financeQuoteDecision as Plugin["quoteDecision"],
@@ -244,9 +244,9 @@ export const FINANCE_PLUGIN: Plugin = {
   marketRegion: (market: string): string => {
     const m = (market || "").toUpperCase();
     if (m === "US") return "US";
-    if (m === "HK") return "HK";
+    if (m === "HK") throw new Error("港股不在这套工作台里");
     if (m === "" || m === "SH" || m === "SZ" || m === "BJ" || m === "CN") return "CN";
-    throw new Error(`未知市场 ${market}(只接受 SH/SZ/BJ/CN/US/HK 或空)`);
+    throw new Error(`未知市场 ${market}(只接受 SH/SZ/BJ/CN/US 或空)`);
   },
   afterFetch: (ctx) => {
     if (ctx.stage !== "risk" && ctx.stage !== "report") return;
@@ -380,8 +380,8 @@ export const FINANCE_PLUGIN: Plugin = {
   },
   /** MCP 使用说明里的金融文字;研究范围与 service 的 assertSymbol(symbol, "cn6") 一致 */
   mcpGuide: {
-    intro: "Vibe Research（VR）是美股、港股与全球产业的投研工作台。",
-    researchScope: "支持 A 股 6 位代码(market 可不传)、港股 5 位代码(market=HK)、美股代码(market=US);港股 / 美股必须传 market",
+    intro: "Vibe Research（VR）是美股与全球产业的投研工作台。",
+    researchScope: "支持美股代码(market=US);必须传 market",
     dataSizes: "单只股票的行情、档案几 KB;批量行情和新闻 100–200 KB。",
     boundaries: "VR 不给买卖建议、目标价或评级。",
   },

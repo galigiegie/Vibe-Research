@@ -2,9 +2,8 @@
 
 Wave 1 (v1):
   - BaseEngine: ABC for bar-by-bar execution with market rules
-  - ChinaAEngine: A-share (T+1, no short, price limits)
-  - GlobalEquityEngine: US / HK equities
-  - CryptoEngine: Crypto perpetuals (funding fees, liquidation)
+  - GlobalEquityEngine: US equities (market parameter can carry another venue later)
+  - Crypto hooks live in _market_hooks (funding fees, liquidation); no crypto engine is wired yet
   - options_portfolio: European/American options (Black-Scholes, v2 with IV smile)
 
 Wave 2:
@@ -19,9 +18,7 @@ Wave 3:
 
 Inheritance:
   BaseEngine
-  ├── ChinaAEngine
   ├── GlobalEquityEngine
-  ├── CryptoEngine
   ├── ForexEngine
   ├── CompositeEngine (delegates to sub-engines as rule providers)
   └── FuturesBaseEngine

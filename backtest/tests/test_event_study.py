@@ -176,14 +176,14 @@ def test_holder_events_filter_direction_and_merge_same_day():
 
 
 @pytest.mark.parametrize("raw,msg", [
-    ("510300", "不是个股"), ("920001", "北交所"), ("EURUSD", "代码认不出"),
-    ("", "要给一只股票的代码"), (None, "要给一只股票的代码"), ("ABCDEFG", "代码认不出"),
+    ("510300", "代码认不出"), ("920001", "代码认不出"), ("EURUSD", "代码认不出"),
+    ("", "要给一只美股代码"), (None, "要给一只美股代码"), ("ABCDEFG", "代码认不出"),
+    ("00700.HK", "代码认不出"),
 ])
 def test_code_validation(raw, msg):
     with pytest.raises(E.EventError, match=msg):
         E._code(raw)
-    assert E._code("600519") == "600519.SH" and E._code("sz.300750") == "300750.SZ"
-    assert E._code("AAPL") == "AAPL" and E._code("00700.HK") == "00700.HK", "港美股也能做（业绩公布）"
+    assert E._code("AAPL") == "AAPL" and E._code("msft") == "MSFT"
 
 
 def test_event_rows_reads_extracted_file_and_reports_failures(monkeypatch, tmp_path):
@@ -269,15 +269,6 @@ def test_run_fetch_partial_only_when_asked(monkeypatch, tmp_path):
         L._run_fetch("holder_trades", "601398", {"limit": 10}, tmp_path / "c", sys.executable, 60, allow_partial=True)
 
 
-def test_build_flags_event_rows_at_limit(monkeypatch, tmp_path):
-    rows = [{"notice_date": "2020-03-09", "holder": f"股东{i}", "direction": "增持"} for i in range(4)]
-    monkeypatch.setattr(E, "EVENT_LIMIT", 4)
-    out, _ = _build(monkeypatch, tmp_path, rows)
-    assert {"date": None, "label": "重要股东增持", "reason": "明细取到上限 4 条，更早的重要股东增持可能没取到"} in out["gaps"]
-    out, _ = _build(monkeypatch, tmp_path, rows[:3])
-    assert not any("上限" in g["reason"] for g in out["gaps"])
-
-
 def _long_cal():
     return pd.bdate_range("2019-01-01", "2021-12-31")
 
@@ -295,109 +286,6 @@ def _build(monkeypatch, tmp_path, events, kind="holder_increase", charts=False, 
     return E.run({"symbol": "600519", "kind": kind, "charts": charts}, tmp_path), seen
 
 
-def test_build_merges_same_trading_day_flags_overlap_and_orders_newest_first(monkeypatch, tmp_path):
-    rows = [
-        {"notice_date": "2020-03-07", "holder": "甲", "direction": "增持", "change_shares_10k": 1.0, "change_pct_total": 0.01},   # 周六
-        {"notice_date": "2020-03-09", "holder": "乙", "direction": "增持", "change_shares_10k": 2.0, "change_pct_total": 0.02},   # 周一
-        {"notice_date": "2020-03-20", "holder": "丙", "direction": "增持", "change_shares_10k": 3.0, "change_pct_total": 0.03},
-        {"notice_date": "2020-09-01", "holder": "丁", "direction": "增持", "change_shares_10k": 4.0, "change_pct_total": 0.04},
-    ]
-    out, seen = _build(monkeypatch, tmp_path, rows)
-    assert seen["range"][0] == "2020-02-06", "从最早的事件往前多取 30 天"
-    days = [e["day0"] for e in out["events"]]
-    assert days == ["2020-09-01", "2020-03-20", "2020-03-09"], "新的在前；周六和周一落在同一个交易日，算一次"
-    merged = out["events"][-1]
-    assert merged["detail"] == "甲，合计 1.00 万股，占总股本 0.01%；乙，合计 2.00 万股，占总股本 0.02%"
-    assert [e["overlaps_prev"] for e in out["events"]] == [False, True, False]
-    # 边界：相隔正好 25 个交易日算重叠（前一次的第 20 日 = 后一次的第 −5 日），26 个不算
-    cal = _long_cal()
-    k = int(cal.searchsorted(pd.Timestamp("2020-03-09")))
-    for gap, want in ((25, True), (26, False)):
-        rs = [rows[1], {**rows[2], "notice_date": str(cal[k + gap].date())}]
-        o, _ = _build(monkeypatch, tmp_path, rs)
-        assert o["events"][0]["overlaps_prev"] is want, gap
-    assert any("窗口重叠" in n for n in out["notes"])
-    assert out["sources"] == ["baostock 前复权日线", "东方财富", "腾讯 K 线"]
-    assert out["summary"][0]["note"].startswith("能算的只有 3 次")
-    assert "ui_only" not in out
-    assert all("path" not in e for e in out["events"]), "逐日路径不进结果（Agent 那条路）"
-    json.dumps(out, allow_nan=False)
-
-
-def test_build_gives_average_path_only_with_enough_events(monkeypatch, tmp_path):
-    rows = [{"notice_date": f"2020-{m:02d}-15", "holder": "甲", "direction": "增持", "change_shares_10k": 1.0, "change_pct_total": 0.01}
-            for m in range(1, 10)]
-    out, _ = _build(monkeypatch, tmp_path, rows, charts=True)
-    assert out["ui_only"]["path"]["n"] == 9 and out["summary"][0]["horizons"]["d0_20"]["n"] == 9
-    assert out["summary"][0]["horizons"]["d0_20"]["mean"] == pytest.approx(0.0)
-    assert any("相隔不到 26 个交易日" in n for n in out["notes"]), "每月一次：前后窗口（共 26 个交易日）重叠"
-    out, _ = _build(monkeypatch, tmp_path, rows[:7], charts=True)
-    assert out["ui_only"]["path"] is None
-    sparse = [{**r, "notice_date": f"2020-{m:02d}-15"} for r, m in zip(rows, (1, 3, 5, 7, 9, 11))]
-    out, _ = _build(monkeypatch, tmp_path, sparse)
-    assert not any(e["overlaps_prev"] for e in out["events"]) and not any("窗口重叠" in n for n in out["notes"])
-
-
-def test_build_with_no_events_does_not_fetch_prices(monkeypatch, tmp_path):
-    monkeypatch.setattr(E, "_event_rows", lambda *a: ([{"direction": "减持", "notice_date": "2020-01-01"}], "eastmoney", None))
-    monkeypatch.setattr(E, "_closes", lambda *a: pytest.fail("没有事件时不该去取价格"))
-    out = E.run({"symbol": "600519", "kind": "holder_increase", "charts": True}, tmp_path)
-    assert out["events"] == [] and out["notes"] == ["这只股票没查到重要股东增持"] and out["ui_only"]["path"] is None
-    assert out["sources"] == ["东方财富"]
-
-
-def test_build_cuts_index_days_after_last_stock_price(monkeypatch, tmp_path):
-    """盘中指数已有今天这根、股票日线收盘后才有：今天不能被当成停牌日（E3 审查 P1-2）。"""
-    cal = pd.bdate_range("2026-08-03", "2026-10-09")
-    idx = pd.Series(1000.0, index=cal)
-    idx.iloc[-1] = 1010.0                                      # 今天盘中指数 +1%
-    stock = pd.Series(50.0, index=cal[:-1])                    # 股票今天还没有
-    rows = [{"notice_date": "2026-10-06", "holder": "甲", "direction": "增持"},
-            {"notice_date": "2026-10-09", "holder": "乙", "direction": "增持"}]
-    monkeypatch.setattr(E, "_event_rows", lambda *a: (rows, "eastmoney", None))
-    monkeypatch.setattr(E, "_closes", lambda *a: (stock, None, "bs_kline_qfq"))
-    monkeypatch.setattr(E, "_benchmark", lambda *a: (idx, None))
-    out = E.run({"symbol": "600519", "kind": "holder_increase"}, tmp_path)
-    (ev,) = out["events"]
-    assert ev["day0"] == "2026-10-06" and ev["halted_days"] == 0 and ev["days_after"] == 2
-    assert ev["d0_1"] == 0.0 and ev["d0_5"] is None
-    assert out["gaps"] == [{"date": "2026-10-09", "label": "增持", "reason": "事件之后还没有交易日的价格"}]
-    assert "这只股票最后一个价格在 2026-10-08，沪深300指数之后的 1 个交易日没算（当天的收盘价可能还没出，或者在停牌）" in out["notes"]
-    # 股票和指数同一天结束：不截、不加这句
-    monkeypatch.setattr(E, "_closes", lambda *a: (pd.Series(50.0, index=cal), None, "bs_kline_qfq"))
-    out = E.run({"symbol": "600519", "kind": "holder_increase"}, tmp_path)
-    assert not any("最后一个价格在" in n for n in out["notes"])
-    assert {e["day0"] for e in out["events"]} == {"2026-10-06", "2026-10-09"}
-
-
-def test_build_reports_price_failures_as_errors(monkeypatch, tmp_path):
-    rows = [{"notice_date": "2020-03-09", "holder": "甲", "direction": "增持"}]
-    monkeypatch.setattr(E, "_event_rows", lambda *a: (rows, "eastmoney", None))
-    monkeypatch.setattr(E, "_closes", lambda *a: (None, "区间内一根 bar 都没有", None))
-    with pytest.raises(E.EventError, match="日线没取到：区间内一根 bar 都没有"):
-        E.run({"symbol": "600519", "kind": "holder_increase"}, tmp_path)
-    monkeypatch.setattr(E, "_closes", lambda *a: (pd.Series(10.0, index=_long_cal()), None, "bs_kline_qfq"))
-    monkeypatch.setattr(E, "_benchmark", lambda *a: (None, "tx_kline 返回 failed"))
-    with pytest.raises(E.EventError, match="沪深300指数没取到：tx_kline 返回 failed"):
-        E.run({"symbol": "600519", "kind": "holder_increase"}, tmp_path)
-
-
-def test_build_earnings_lists_direction_groups_and_bad_rows(monkeypatch, tmp_path):
-    rows = [{"notice_date": f"2020-{m:02d}-10", "report_date": "2019-12-31", "indicator": E.NET_PROFIT,
-             "forecast_type": "预增" if m % 2 else "首亏"} for m in range(1, 7)] + [{"notice_date": None, "forecast_type": "预增"}]
-    out, _ = _build(monkeypatch, tmp_path, rows, kind="earnings_forecast")
-    assert [g["key"] for g in out["summary"]] == ["all", "up", "down"]
-    assert out["gaps"][0] == {"date": None, "label": "业绩预告", "reason": "有 1 条没有公告日，没算进来"}
-    assert any("同一天的几条预告" in n for n in out["notes"])
-    # 周六一条向好、周一一条向差，落在同一个交易日合并成一次 → 不归入任何一组
-    mixed = [{"notice_date": "2020-03-07", "report_date": "2019-12-31", "indicator": E.NET_PROFIT, "forecast_type": "预增"},
-             {"notice_date": "2020-03-09", "report_date": "2020-03-31", "indicator": E.NET_PROFIT, "forecast_type": "首亏"}]
-    out, _ = _build(monkeypatch, tmp_path, mixed, kind="earnings_forecast")
-    assert len(out["events"]) == 1 and out["events"][0]["direction"] == "other"
-    assert out["events"][0]["label"] == "2019 年年报预告；2020 年一季报预告"
-    assert [g["key"] for g in out["summary"]] == ["all"]
-
-
 def _main(monkeypatch, capsys, stdin):
     monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
     E.main()
@@ -407,10 +295,10 @@ def _main(monkeypatch, capsys, stdin):
 def test_main_validates_input_and_serves_catalog(monkeypatch, capsys):
     assert _main(monkeypatch, capsys, "{")["ok"] is False
     assert _main(monkeypatch, capsys, "[]")["error"] == "入参必须是对象"
-    r = _main(monkeypatch, capsys, json.dumps({"symbol": "600519", "kind": "split"}))
-    assert r["ok"] is False and "earnings_forecast（业绩预告）" in r["error"]
-    r = _main(monkeypatch, capsys, json.dumps({"symbol": "AAPL", "kind": "earnings_forecast"}))
-    assert r["ok"] is False and "只做 A 股" in r["error"]
+    r = _main(monkeypatch, capsys, json.dumps({"symbol": "AAPL", "kind": "split"}))
+    assert r["ok"] is False and "earnings_release（业绩公布）" in r["error"]
+    r = _main(monkeypatch, capsys, json.dumps({"symbol": "00700.HK", "kind": "earnings_release"}))
+    assert r["ok"] is False and "代码认不出" in r["error"]
     cat = _main(monkeypatch, capsys, json.dumps({"action": "catalog"}))
     assert cat["ok"] and "不给买卖提示" in cat["catalog"]["description"] and "少于 8 次" in cat["catalog"]["description"]
 
@@ -480,30 +368,15 @@ def _build_global(monkeypatch, tmp_path, symbol, rows, cut=None, earliest=None, 
     return E.run({"symbol": symbol, "kind": "earnings_release"}, tmp_path), seen
 
 
-def test_build_hk_shifts_after_close_to_next_trading_day_and_uses_hk_benchmark(monkeypatch, tmp_path):
-    rows = [{"date": "2020-03-18", "time": "16:30", "category": "末期业绩"},     # 周三收市后 → 周四
-            {"date": "2020-03-20", "time": "16:30", "category": "季度业绩"},     # 周五收市后 → 下周一
-            {"date": "2020-05-13", "time": "12:00", "category": "季度业绩"}]     # 午休 → 当天
-    out, seen = _build_global(monkeypatch, tmp_path, "00700.HK", rows)
-    assert seen["endpoints"] == [("hkex_results_dates", "00700.HK")] and seen["bench"][0] == "hk_equity"
-    assert {e["date"]: e["day0"] for e in out["events"]} == {"2020-03-18": "2020-03-19", "2020-03-20": "2020-03-23", "2020-05-13": "2020-05-13"}
-    assert all("day0_from" not in e for e in out["events"]), "内部字段不给界面"
-    assert out["market"] == "hk_equity" and out["kind_label"] == "业绩公布" and out["benchmark_label"].startswith("盈富基金")
-    assert out["sources"] == ["Yahoo 日线", "港交所披露易"]
-    assert "16:00 收市后发布的算下一个交易日" in out["notes"][0] and "盈富基金" in out["notes"][0] and "半日市" in out["notes"][0]
-    assert any("港股价格只做了拆股调整" in n for n in out["notes"])
-    assert not any("沪深300" in n or "baostock" in n for n in out["notes"])
-
-
 def test_build_global_drops_events_before_yahoo_window_into_one_gap(monkeypatch, tmp_path):
     rows = [{"date": "2019-02-01", "time": "09:00", "category": "末期业绩"}, {"date": "2019-03-01", "time": "09:00", "category": "末期业绩"},
             {"date": "2020-06-01", "time": "09:00", "category": "末期业绩"}]
-    out, seen = _build_global(monkeypatch, tmp_path, "00700.HK", rows, earliest=pd.Timestamp("2019-04-01").date())
+    out, seen = _build_global(monkeypatch, tmp_path, "AAPL", rows, earliest=pd.Timestamp("2019-04-01").date())
     assert [e["date"] for e in out["events"]] == ["2020-06-01"]
-    assert out["gaps"] == [{"date": None, "label": "业绩公布", "reason": "港股日线只能取到约 10 年前（2019-05-02 之前的事件凑不齐事件前的价格），更早的 2 次没算"}]
+    assert out["gaps"] == [{"date": None, "label": "业绩公布", "reason": "美股日线只能取到约 10 年前（2019-05-02 之前的事件凑不齐事件前的价格），更早的 2 次没算"}]
     assert seen["bench"][1] == "2020-05-02", "取价从能算的最早一次往前 30 天，不会请求 10 年以外"
     # 全部都太早：不取价，写明原因见缺口
-    out, _ = _build_global(monkeypatch, tmp_path, "00700.HK", rows[:2], earliest=pd.Timestamp("2019-04-01").date())
+    out, _ = _build_global(monkeypatch, tmp_path, "AAPL", rows[:2], earliest=pd.Timestamp("2019-04-01").date())
     assert out["events"] == [] and out["notes"] == ["能算的业绩公布一次也没有，原因见缺口"]
 
 
@@ -553,12 +426,10 @@ def test_sec_contact_needs_an_email(monkeypatch):
 
 
 @pytest.mark.parametrize("symbol,kind,msg", [
-    ("600519", "earnings_release", "业绩公布这一版只做港股和美股；A 股可以看业绩预告"),
-    ("00700.HK", "holder_increase", "重要股东增持只做 A 股（只有 A 股的来源）；港股这一版做业绩公布"),
-    ("AAPL", "earnings_forecast", "业绩预告只做 A 股"),
+    ("AAPL", "earnings_forecast", "美股的事件类型只认这几种：earnings_release（业绩公布）"),
     ("AAPL", "split", "美股的事件类型只认这几种：earnings_release（业绩公布）$"),
-    ("AAPL", "lockup", "限售解禁只做 A 股"),
-    ("00700.HK", "dragon_tiger", "龙虎榜上榜只做 A 股"),
+    ("AAPL", "lockup", "美股的事件类型只认这几种：earnings_release（业绩公布）"),
+    ("00700.HK", "earnings_release", "代码认不出"),
 ])
 def test_kind_must_fit_market(symbol, kind, msg, monkeypatch, tmp_path):
     monkeypatch.setattr(E, "_event_rows", lambda *a: pytest.fail("类型不对不该取数"))
@@ -582,11 +453,6 @@ def test_event_rows_global_plan_and_truncation_note(monkeypatch, tmp_path):
     (raw / "extracted_r.json").write_text(json.dumps({"endpoint": "sec_earnings_8k_dates", "rows": [], "truncated": True, "pages": 5, "total": 612}), encoding="utf-8")
     _, _, cut = E._event_rows("sec_earnings_8k_dates", "JPM", tmp_path)
     assert calls[-1] == ("sec_earnings_8k_dates", "JPM", {}, 60) and cut == "SEC 全文检索命中 612 条（含附件和更正版），只取了前 5 页（每页 100 条），其余的没取到"
-    (raw / "extracted_r.json").write_text(json.dumps({"rows": [], "truncated": ["末期业绩"]}), encoding="utf-8")
-    _, _, cut = E._event_rows("hkex_results_dates", "00700.HK", tmp_path)
-    assert calls[-1] == ("hkex_results_dates", "00700", {}, 60) and cut == "末期业绩超过一次能取的条数，更早的没取到"
-    (raw / "extracted_r.json").write_text(json.dumps({"rows": [], "truncated": []}), encoding="utf-8")
-    assert E._event_rows("hkex_results_dates", "00700.HK", tmp_path)[2] is None
 
 
 # ── A 股：回购方案 / 机构调研 / 龙虎榜 / 限售解禁 ──
@@ -648,47 +514,6 @@ def test_lockup_events_split_past_and_upcoming_and_size_boundary():
     assert by["2025-03-03"]["direction"] == "small" and by["2025-03-03"]["detail"] == "股权激励限售股份，实际可流通 22 万股，占总股本 0.99%", "同一天两批合并相加"
     assert by["2024-01-02"]["direction"] == "other" and "占总股本" not in by["2024-01-02"]["detail"]
     assert upcoming == [{"date": "2027-06-23", "label": "解禁", "detail": "定向增发机构配售股份，实际可流通 5.47 亿股，占总股本 6.39%"}]
-
-
-def test_build_dragon_tiger_day0_is_next_trading_day(monkeypatch, tmp_path):
-    cal = _long_cal()
-    day = pd.Timestamp("2020-03-13")                                  # 周五上榜：当天 +10%，下周一 +5%
-    k = int(cal.searchsorted(day))
-    stock = pd.Series([10.0] * k + [11.0] + [11.55] * (len(cal) - k - 1), index=cal)
-    rows = [{"date": "2020-03-13", "reason": "日涨幅偏离值达到7%", "change_pct": 10.0, "net_buy": 3e7}]
-    out, _ = _build(monkeypatch, tmp_path, rows, kind="dragon_tiger", stock=stock)
-    (ev,) = out["events"]
-    assert ev["date"] == "2020-03-13" and ev["day0"] == "2020-03-16"
-    assert ev["pre"] == pytest.approx(0.1) and ev["d0_1"] == pytest.approx(0.05), "上榜当天的涨幅落在事件前那一档"
-    assert "day0_from" not in ev and ev["direction"] == "buy"
-    assert [g["key"] for g in out["summary"]] == ["all", "buy"]
-    assert any("上榜日之后的第一个交易日" in n for n in out["notes"])
-
-
-def test_build_lockup_lists_upcoming_without_returns(monkeypatch, tmp_path):
-    rows = [{"date": "2020-06-01", "type": "首发原股东限售股份", "able_shares_10k": 5000, "total_ratio_pct": 2.5},
-            {"date": "2099-01-05", "type": "定向增发机构配售股份", "able_shares_10k": 100, "total_ratio_pct": 0.1}]
-    out, _ = _build(monkeypatch, tmp_path, rows, kind="lockup")
-    assert [e["date"] for e in out["events"]] == ["2020-06-01"] and out["events"][0]["direction"] == "large"
-    assert out["upcoming"] == [{"date": "2099-01-05", "label": "解禁", "detail": "定向增发机构配售股份，实际可流通 100 万股，占总股本 0.10%"}]
-    assert [g["key"] for g in out["summary"]] == ["all", "large"]
-    assert out["summary"][1]["label"] == "较大的解禁（实际可流通股数占总股本 ≥ 1%）"
-    # 过去一次都没有、只有排期的：不取价格，给排期
-    monkeypatch.setattr(E, "_event_rows", lambda *a: (rows[1:], "eastmoney", None))
-    monkeypatch.setattr(E, "_closes", lambda *a: pytest.fail("没有到期的解禁不该取价格"))
-    out = E.run({"symbol": "600519", "kind": "lockup"}, tmp_path)
-    assert out["events"] == [] and out["notes"] == ["这只股票过去没有限售解禁，只有已经排期、还没到的"] and len(out["upcoming"]) == 1
-    # 别的类型不带 upcoming
-    other, _ = _build(monkeypatch, tmp_path, [{"first_notice": "2020-06-01", "amount_upper": 1e8}], kind="buyback")
-    assert "upcoming" not in other and any("首次公告" in n for n in other["notes"])
-
-
-def test_build_new_kinds_name_their_date_in_gaps(monkeypatch, tmp_path):
-    for kind, row, word in (("dragon_tiger", {"date": None}, "上榜日"), ("lockup", {"date": None}, "解禁日"),
-                            ("survey", {"notice_date": None}, "公告日")):
-        monkeypatch.setattr(E, "_event_rows", lambda *a, r=row: ([r], "eastmoney", None))
-        out = E.run({"symbol": "600519", "kind": kind}, tmp_path)
-        assert out["gaps"][0]["reason"] == f"有 1 条没有{word}，没算进来", kind
 
 
 def test_market_today_uses_the_exchange_timezone_not_the_machine(monkeypatch):

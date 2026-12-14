@@ -1,14 +1,12 @@
-"""技术指标层(纯计算,global-stock-data Layer 3 移植):MA / EMA / MACD / RSI / KDJ / BOLL + 统一快照;K 线按市场取:CN → baostock 前复权,US → 新浪,HK → Yahoo。
+"""技术指标层(纯计算,global-stock-data Layer 3 移植):MA / EMA / MACD / RSI / KDJ / BOLL + 统一快照;K 线取新浪美股日 K。
 指标是对公开 K 线的确定性计算,不是交易所数据;证据 note 标明窗口与参数。"""
 from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timedelta
 from typing import Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from common import TZ_SH  # noqa: E402
 
 ALGO_VERSION = "indicators-1.0.0"  # 计算型端点的算法版本(进信封 extra.computation,供复算)
 
@@ -107,20 +105,11 @@ def indicator_snapshot(klines: list[dict]) -> dict:
 
 
 def indicators_for(symbol: str, market: str = "CN", n: int = 250) -> dict:
-    """按市场取 K 线并计算指标:CN → baostock 前复权日 K;US → 新浪日 K;HK → Yahoo 日 K(1y)。"""
-    if market in ("SH", "SZ", "BJ", "CN"):
-        from sources.baostock_src import baostock_kdata
-        start = (datetime.now(TZ_SH) - timedelta(days=int(n * 1.6))).strftime("%Y-%m-%d")
-        k = [r for r in baostock_kdata(symbol, start, None, fields="date,open,high,low,close,volume,tradestatus", adjustflag="2") if r.get("tradestatus") == "1"]
-        src = "baostock qfq"
-    elif market == "US":
+    """按市场取 K 线并计算指标:US → 新浪日 K。"""
+    if market == "US":
         from sources.sina import us_stock_kline_sina
         k = us_stock_kline_sina(symbol, num=n)
         src = "sina US daily"
-    elif market == "HK":
-        from sources.yahoo import yahoo_kline
-        k = yahoo_kline(symbol, market="HK", interval="1d", range_="1y")
-        src = "yahoo chart 1y"
     else:
         raise ValueError(f"不支持的市场 {market}")
     snap = indicator_snapshot(k)

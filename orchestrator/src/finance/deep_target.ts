@@ -5,28 +5,15 @@ import { DeepExecutionError, type DeepResearchTarget, type DeepTargetResolver } 
 import { reportText } from "../report_library.ts";
 import type { RouteDecision } from "../task_router.ts";
 
-// 号段 → 交易所，逐段写全。🔴 不能只看首位：9 开头只有 92 是北交所，900 是沪 B 股、93 开头是中证指数。
-// B 股（沪 900、深 200）和 ETF 不在 Deep 研究范围内，落到下面「认不出」。
-const A_SHARE_BOARDS: ReadonlyArray<readonly [RegExp, "SH" | "SZ" | "BJ"]> = [
-  [/^6\d{5}$/, "SH"],
-  [/^[03]\d{5}$/, "SZ"],
-  [/^(?:[48]\d|92)\d{4}$/, "BJ"],
-];
-const HK_RE = /^(\d{1,5})(?:\.HK)?$/i;
 const US_RE = /^[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?$/;
 const revisionOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
- * 代码 → 研究用的 (代码, 市场)。A 股 6 位按号段判沪深北;港股 1-5 位数字(可带 .HK)补成 5 位;美股大写代码。
- * 资料库入库时港股已规范成 5 位(00700)、美股是大写代码(见 finance/report_symbols.ts)。认不出 → null。
+ * 代码 → 研究用的 (代码, 市场)。只认美股大写代码。六位数字、港股代码认不出 → null。
  */
 export function deepTargetOf(raw: string): { symbol: string; market: string } | null {
   const s = raw.trim();
-  const board = A_SHARE_BOARDS.find(([re]) => re.test(s));
-  if (board) return { symbol: s, market: board[1] };
-  if (/^\d{6,}$/.test(s)) return null;
-  const hk = HK_RE.exec(s);
-  if (hk) return { symbol: hk[1]!.padStart(5, "0"), market: "HK" };
+  if (/^\d/.test(s) || /\.HK$/i.test(s)) return null;
   const us = s.toUpperCase();
   return US_RE.test(us) ? { symbol: us, market: "US" } : null;
 }

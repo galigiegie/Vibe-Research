@@ -96,7 +96,7 @@ export function Research() {
   /** 选定一只：只换正在看的股票，**不开始研究**（研究要到深度研究分页里点「开始」） */
   const choose = (raw: string) => {
     const c = normalizeMarketSymbol(raw);
-    if (!c) { setPickErr("请输入 A 股 6 位代码、港股代码（如 00700）或美股代码（如 AAPL），或在下拉里选一个"); return; }
+    if (!c || marketOfSymbol(c) !== "US") { setPickErr("请输入美股代码（如 AAPL），或在下拉里选一个"); return; }
     setPickErr("");
     if (c !== chartSymbol) { pickSeq.current += 1; setQuery({ symbol: c }, false); }
   };
@@ -245,27 +245,23 @@ export function Research() {
     const pending = confirm; setConfirm(null);
     const code = chartSymbol;
     const market = marketOfSymbol(code);
-    if (!market) { setErr("先在页头选一只股票（A 股、港股、美股都行）"); return; }
-    // 研究用的代码不带后缀:港股 00700.HK → 00700 + 市场 HK;美股原样 + 市场 US;A 股不传市场(后台按代码判断沪深北)
-    const runSymbol = market === "HK" ? code.slice(0, 5) : code;
+    if (market !== "US") { setErr("先在页头选一只美股"); return; }
+    const runSymbol = code;
     setStarting(true);
     try {
-      const quote = await backend.fetch(market === "CN" ? "tx_quote" : "global_quote_ref", { symbol: runSymbol }).catch(() => null);
+      const quote = await backend.fetch("global_quote_ref", { symbol: runSymbol }).catch(() => null);
       const companyName = quote?.envelope.evidence.find((e) => e.field === "security_name")?.value;
-      // 🔴 港美股:字母既可能是代码也可能是拼音(md / ba / ms 都是真实美股代码)。查不到公司名不开跑;
-      //    不是从下拉选的,先报出要研究的是哪家公司,再按一次才开始(阶段 D 审查 P2)
-      if (market !== "CN") {
-        const name = typeof companyName === "string" ? companyName.trim() : "";
-        const label = market === "HK" ? "港股" : "美股";
-        if (!name) { setErr(`没查到${label} ${runSymbol} 的报价和公司名。输入的是名称或拼音的话，请在下拉里选一个；是代码的话请核对后再试`); return; }
-        if (pickedCode.current !== code && pending?.code !== code) {
-          setConfirm({ code, text: `将研究${label} ${runSymbol}（${name}）。确认是这家再按一次「开始」；输入的是拼音的话，请在下拉里选` });
-          return;
-        }
+      // 字母既可能是代码也可能是拼音(md / ba / ms 都是真实美股代码)。查不到公司名不开跑;
+      // 不是从下拉选的,先报出要研究的是哪家公司,再按一次才开始
+      const name = typeof companyName === "string" ? companyName.trim() : "";
+      if (!name) { setErr(`没查到美股 ${runSymbol} 的报价和公司名。输入的是名称或拼音的话，请在下拉里选一个；是代码的话请核对后再试`); return; }
+      if (pickedCode.current !== code && pending?.code !== code) {
+        setConfirm({ code, text: `将研究美股 ${runSymbol}（${name}）。确认是这家再按一次「开始」；输入的是拼音的话，请在下拉里选` });
+        return;
       }
       const r = await backend.startResearch({
         symbol: runSymbol,
-        ...(market === "CN" ? {} : { market }),
+        market,
         ...(typeof companyName === "string" && companyName.trim() ? { company_name: companyName.trim() } : {}),
         endpoints: scope,
         knowledge: "on",
@@ -292,8 +288,8 @@ export function Research() {
     if (!code || !market) throw new Error("这次研究没记下是哪只股票，没法再研究一次");
     if (RUNNING.includes(active?.status ?? "")) throw new Error("页面上方还有一次研究在跑，跑完才能再开");
     const r = await backend.startResearch({
-      symbol: market === "HK" ? code.slice(0, 5) : code,
-      ...(market === "CN" ? {} : { market }),
+      symbol: code,
+      market,
       ...(run.name?.trim() ? { company_name: run.name.trim() } : {}),
       endpoints,
       knowledge: "on",
@@ -362,7 +358,7 @@ export function Research() {
         `阶段 ${active.stages.map((s) => `${STAGE_CN[s.stage] ?? s.stage}=${STATUS_CN[s.status] ?? s.status}`).join("、")}` +
         (report?.availability === "ready" && report.run_id === active.run_id && report.report ? `\n\n报告全文：\n${report.report.slice(0, 6000)}` : "")
       : (active ? `另有一次研究运行 ${active.run_id}（${activeCode ?? "另一只股票"}，状态 ${active.status}），不是正在看的这只。\n` : "")
-        + `研究归档共 ${runs.length} 次运行。六阶段研究支持 A 股、港股、美股。`)
+        + `研究归档共 ${runs.length} 次运行。六阶段研究做美股。`)
       // 🔴 只拼**正在看的这只**的财报卡结果:慢请求回来时可能已经换了票
       + (earn && earn.symbol === chartSymbol.toUpperCase() ? `\n\n个股财报(${earn.symbol}):\n${earningsSummary(earn).join("\n")}` : "")
       + (events && events.symbol === chartSymbol ? `\n\n${eventContextText(events.result)}` : ""),
@@ -393,7 +389,7 @@ export function Research() {
     <div>
       <PageHeader
         title="个股深挖"
-        subtitle="选一只股票：走势、财报、事件回看直接看；要完整研究再切到「深度研究」。A 股、港股、美股都支持"
+        subtitle="选一只美股：走势、财报、事件回看直接看；要完整研究再切到「深度研究」"
       />
 
       {/* 选股：只在这里选一次，两个分页共用 */}
@@ -407,7 +403,7 @@ export function Research() {
               onPick={(m) => { pickedCode.current = normalizeMarketSymbol(m.symbol); choose(m.symbol); }}
               onEnter={() => choose(symbol)}
               placeholder="600519 / 腾讯 / AAPL"
-              title="A 股、港股（00700）和美股（AAPL）都可以"
+              title="美股代码，如 AAPL"
               ariaLabel="股票代码"
               className="w-56"
             />
@@ -457,7 +453,7 @@ export function Research() {
           <KlineCard symbol={chartSymbol} />
           {/* 财报前瞻与复盘(#18):下一份财报日、预期与预告,过去几次财报后的当天涨跌;数字全由 calc 算 */}
           <EarningsBriefCard symbol={chartSymbol} onData={setEarn} />
-          {/* 事件回看：A 股看业绩预告和重要股东增减持，港股、美股看业绩公布 */}
+          {/* 事件回看：美股业绩公布 */}
           <EventStudyCard symbol={chartSymbol} onData={setEvents} />
           {/* 我的论点与判据：先看事实，再对照自己写下的判断；事件日历指引用户来这里写（审计第三轮 C7） */}
           <ThesisPanel key={chartSymbol} symbol={chartSymbol} name={stockName || undefined} />
@@ -467,7 +463,7 @@ export function Research() {
             <p className="text-sm leading-6 text-muted-foreground">
               选好就能直接看：<b className="text-foreground">K 线走势</b>（日线 / 周线 / 月线和常用指标）、
               <b className="text-foreground">财报前瞻与复盘</b>（下一份财报日、预期、过去几次财报后的涨跌）、
-              <b className="text-foreground">事件回看</b>（过去同类事件前后的平均走势）。不用接 AI，A 股、港股、美股都行。
+              <b className="text-foreground">事件回看</b>（过去业绩公布前后的平均走势）。不用接 AI，目前做美股。
             </p>
             {watchCodes.length > 0 && (
               <div className="mt-3">

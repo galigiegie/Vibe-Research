@@ -431,7 +431,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">代码 / 名称 / 拼音</label>
             <SymbolSearch value={form.symbol} onChange={(v) => set({ symbol: v })} onPick={(m) => { if (!form.name.trim()) set({ name: m.name }); }}
-              placeholder="600519 / 腾讯 / AAPL" ariaLabel="股票代码" className="w-56" />
+              placeholder="AAPL / 苹果" ariaLabel="股票代码" className="w-56" />
           </div>
           <div>
             <label className="mb-1 block text-xs text-muted-foreground">日期</label>
@@ -464,7 +464,7 @@ export function Portfolio({ tabs }: { tabs?: ReactNode } = {}) {
           <input aria-label="流水备注" value={form.note} onChange={e => set({ note: e.target.value })} maxLength={1000}
             placeholder="当时的判断、要留意什么…" className={cn(input, "mt-1 block w-full")} />
         </label>
-        <p className="mt-2 text-[11px] text-muted-foreground/60">{TYPE_HINT[form.type]} 支持 A 股、港股和美股。只记已经发生的交易，不下单。</p>
+        <p className="mt-2 text-[11px] text-muted-foreground/60">{TYPE_HINT[form.type]} 支持美股。只记已经发生的交易，不下单。</p>
       </GlassCard>
       <TradeCsvImport method={method} hide={hide} onDone={(d, r) => { setErr(null); setImported(r); void accept(Promise.resolve(d)); }} />
       </div>

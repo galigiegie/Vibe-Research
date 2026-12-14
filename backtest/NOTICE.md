@@ -14,8 +14,7 @@ MIT 协议，`Copyright (c) 2026 Vibe-Trading Contributors`。协议全文见 `L
 | `metrics.py` | 指标（夏普 / 卡玛 / 索提诺 / 最大回撤 / 胜率 / 盈亏比 / 换手 / 相对基准） |
 | `validation.py` `rebalance_notes.py` `risk_xray.py` `run_card.py` | 校验、调仓说明、风险 X 光、run card |
 | `engines/base.py` | 逐 bar 撮合内核 |
-| `engines/china_a.py` | A股规则：T+1 / 涨跌停 / 100 股整手 / 印花税 |
-| `engines/global_equity.py` | 美股 · 港股 · 加拿大规则 |
+| `engines/global_equity.py` | 美股规则；文件里仍留着港股、加拿大规则表，产品闸口不接受这两个市场 |
 | `engines/_market_hooks.py` | 代码 → 市场分类、币种 |
 
 ## 相对上游的改动

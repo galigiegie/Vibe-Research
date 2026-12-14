@@ -12,7 +12,7 @@ from common import to_float, today_str  # noqa: E402
 from sources.mappers import dict_fields, empty, ev, extracted, none_fields, out, rows_fields, series_summary, text_items  # noqa: E402
 from sources.textsafe import safe_url, sanitize_untrusted  # noqa: E402
 
-_MONEY = {"US": "美元", "HK": "港元", "CN": "元", "SH": "元", "SZ": "元", "BJ": "元"}
+_MONEY = {"US": "美元", "CN": "元", "SH": "元", "SZ": "元", "BJ": "元"}
 _CCY_OF_UNIT = {"美元": "USD", "港元": "HKD", "人民币": "CNY", "元": "CNY"}
 #: 业绩发布日逐条最多写这么多条证据(整份明细在 extracted 文件里)
 EV_ROWS = 40
@@ -543,66 +543,16 @@ def earnings_calendar_map(result: dict, ctx: dict) -> dict:
     return out(evs, status="ok" if rows else "partial", degraded=None if rows else "该日无财报日程")
 
 
-# ---------- v2.3 补洞:南向资金 / AH 溢价 / 公司资料 / 港股分红 / 估值历史 ----------
-def em_southbound_flow_map(result: list, ctx: dict) -> dict:
-    """南向资金每日成交(港股通,东财数据中心):单位百万港元(已与港交所披露核对);净买入 = 买入 − 卖出;全市场口径,symbol 记 MARKET。"""
-    rows = [r for r in (result or []) if r.get("date")]
-    if not rows:
-        return empty("南向资金为空(港股休市 / 源未更新)")
-    mctx = {**ctx, "symbol": "MARKET", "market": "HK"}
-    ch = {"all": "南向合计", "sh": "港股通(沪)", "sz": "港股通(深)"}
-    specs = [("net_buy", "southbound_net_buy", "百万港元"), ("buy", "southbound_buy", "百万港元"), ("sell", "southbound_sell", "百万港元"),
-             ("turnover", "southbound_turnover", "百万港元"), ("trades", "southbound_trades", "笔"), ("accum_net_buy", "southbound_accum_net_buy", "百万港元"),
-             ("hsi_close", "hsi_close", "点"), ("hsi_change_pct", "hsi_change_pct", "%")]
-    evs = rows_fields(mctx, rows, specs, period_of=lambda r: r["date"], key_of=lambda r: f"{r['date']}|{r.get('channel')}", as_of_of=lambda r: r["date"],
-                      note_of=lambda r: f"{ch.get(str(r.get('channel')), r.get('channel'))};累计净买入为开通以来口径")
-    return out(evs)
-
-
-def em_southbound_holding_map(result: list, ctx: dict) -> dict:
-    """个股南向持股(港股通持股,东财):持股数 / 持股市值(港元)/ 占已发行港股比例;没有记录 = 不在港股通名单或源未收录(不是 0)。"""
-    rows = [r for r in (result or []) if r.get("date")]
-    if not rows:
-        return empty("南向持股为空(这只股票不在港股通名单,或源未收录)")
-    specs = [("hold_shares", "southbound_hold_shares", "股"), ("hold_value", "southbound_hold_value", "港元"), ("hold_ratio", "southbound_hold_ratio", "%"),
-             ("shares_change", "southbound_shares_change", "股"), ("close", "southbound_ref_close", "港元")]
-    evs = rows_fields(ctx, rows, specs, period_of=lambda r: r["date"], key_of=lambda r: r["date"], as_of_of=lambda r: r["date"],
-                      note_of=lambda r: "持股比例 = 占已发行港股;持股变动 = 较上一日;参考收盘价为源当日价")
-    return out(evs)
-
-
-def ah_premium_map(result: dict, ctx: dict) -> dict:
-    """AH 溢价(计算型):A 股价、H 股价、港元兑人民币汇率与三者时间戳原样留证;溢价 = A ÷ (H × 汇率) − 1。
-    查不到对应的另一边不算失败:给一条文本证据说明「源里没有对应的 A / H 股」。"""
-    r, day = result or {}, today_str()
-    pair = r.get("pair")
-    if not pair:
-        return out([ev(ctx, "ah_pair", "源里没有这只股票对应的 " + ("H 股" if r.get("side") == "A" else "A 股"), "text", day, currency="n/a",
-                       note="东财 F10 基本资料里没有 A / H 对应关系;不是 AH 两地上市就没有溢价可算")])
-    rk = f"{pair['a_code']}|{pair['h_code']}"
-    names = f"A:{pair['a_code']} {pair.get('a_name') or ''} · H:{pair['h_code']} {pair.get('h_name') or ''}"
-    evs = [ev(ctx, "ah_pair", names, "text", day, currency="n/a", record_key=rk)]
-    for key, field, unit, ccy, note in (("a_price", "ah_a_price", "元", "CNY", f"A 股最新价;报价时间 {r.get('a_time')};{'当日有成交' if r.get('a_traded') else '当日无成交(停牌 / 未开盘)'}"),
-                                        ("h_price", "ah_h_price", "港元", "HKD", f"H 股最新价;报价时间 {r.get('h_time')}"),
-                                        ("hkdcny", "hkd_cny_rate", "人民币/港元", "n/a", f"港元兑人民币;时间 {r.get('fx_time')}"),
-                                        ("premium_pct", "ah_premium_pct", "%", "n/a", "A 相对 H 的溢价;正数 = A 股贵;两边收盘时间不同(A 15:00 / H 16:10),盘中两边报价时间也可能不一致"),
-                                        ("ah_ratio", "ah_ratio", "倍", "n/a", "A 股价 ÷ 折算成人民币的 H 股价")):
-        v = to_float(r.get(key))
-        if v is not None:
-            evs.append(ev(ctx, field, v, unit, day, currency=ccy, record_key=rk, note=note))
-    missing = [{"field": f, "period": day, "reason": "源没给这一边的报价(0 视为无报价),溢价未计算"} for k, f in (("a_price", "ah_a_price"), ("h_price", "ah_h_price"), ("hkdcny", "hkd_cny_rate")) if to_float(r.get(k)) is None]
-    return out(evs, missing=missing, extra={"pair": pair})
-
-
+# ---------- 公司资料 / 估值历史 ----------
 _PROFILE_TEXT = (("name", "company_short_name", 40), ("org_name", "company_name", 80), ("name_en", "company_name_en", 120), ("industry", "industry", 40),
                  ("market_board", "listing_board", 30), ("security_type", "security_type", 30), ("listing_date", "listing_date", 20), ("found_date", "found_date", 20),
                  ("reg_place", "registered_place", 80), ("country", "country", 60), ("chairman", "chairman", 60), ("fiscal_year_end", "fiscal_year_end", 20),
-                 ("isin", "isin", 20), ("southbound_sh", "southbound_eligible_sh", 4), ("southbound_sz", "southbound_eligible_sz", 4),
+                 ("isin", "isin", 20),
                  ("profile", "company_profile", 600), ("main_business", "main_business_desc", 600))
 
 
 def global_profile_map(result: dict, ctx: dict) -> dict:
-    """港美股公司资料(东财 F10):名称 / 行业 / 上市板块 / 上市日 / 注册地 / 员工数 / 简介;源文本经净化后放 value;空字段不编。
+    """美股公司资料(东财 F10):名称 / 行业 / 上市板块 / 上市日 / 注册地 / 员工数 / 简介;源文本经净化后放 value;空字段不编。
     核心四项(公司名 / 行业 / 上市板块 / 上市日)为空记缺失;其余选填项为空只列在 extra.empty_fields(美股常没有主营描述,不该让整条变 partial)。"""
     r = result or {}
     if not (r.get("name") or r.get("org_name")):
@@ -620,32 +570,17 @@ def global_profile_map(result: dict, ctx: dict) -> dict:
     url = safe_url("https://" + r["website"] if r.get("website") and not str(r["website"]).startswith(("http://", "https://")) else r.get("website"))
     if url:
         evs.append(ev(ctx, "company_website", url, "text", day, currency="n/a"))
-    for key, field, unit in (("employees", "employees", "人"), ("hk_shares", "hk_issued_shares", "股"), ("trade_unit", "board_lot", "股")):
+    for key, field, unit in (("employees", "employees", "人"), ("trade_unit", "board_lot", "股")):
         v = to_float(r.get(key))
         if v is not None:
             evs.append(ev(ctx, field, v, unit, day, currency="n/a", note="每手股数" if field == "board_lot" else None))
     return out(evs, missing=missing, extra={"secucode": r.get("secucode"), "empty_fields": blank})
 
 
-def hk_dividend_map(result: list, ctx: dict) -> dict:
-    """港股派息历史(东财 F10):方案是源原文(港股方案币种不一,有派港币 / 人民币 / 美元,不解析成数字),附除净日 / 派付日 / 过户日。"""
-    rows = [r for r in (result or []) if r.get("notice_date") or r.get("ex_date")]
-    if not rows:
-        return empty("派息记录为空(没有派息,或源未收录)")
-    evs = [ev(ctx, "hk_dividend_count", len(rows), "次", today_str(), currency="n/a", note="本次取到的派息公告条数(含中期 / 末期 / 特别)")]
-    for r in rows:
-        d = r.get("ex_date") or r.get("notice_date")
-        parts = [str(r.get("year") or ""), str(r.get("kind") or ""), sanitize_untrusted(r.get("plan"), 120) or "方案未披露",
-                 f"除净日 {r['ex_date']}" if r.get("ex_date") else "除净日未披露", f"派付日 {r['pay_date']}" if r.get("pay_date") else ""]
-        evs.append(ev(ctx, "hk_dividend_plan", " · ".join(p for p in parts if p), "text", d, currency="n/a", as_of=d,
-                      record_key=f"{r.get('notice_date')}|{r.get('kind')}", note=f"公告日 {r.get('notice_date')};过户日 {r.get('book_close') or '未披露'};方案为源原文,已净化"))
-    return out(evs)
-
-
 def results_dates_map(result: dict, ctx: dict) -> dict:
-    """业绩发布日(港股披露易业绩公告 / 美股 8-K 2.02,SEC 全文检索或东财转载):整份明细落 extracted(事件回看读它的 rows),证据给次数 + 最近几次。
+    """业绩发布日(美股 8-K 2.02,SEC 全文检索或东财转载):整份明细落 extracted(事件回看读它的 rows),证据给次数 + 最近几次。
 
-    没查到、或明细没取全(港交所 hasNextRow / 东财或 SEC 翻页到上限)都记 partial,不当失败。"""
+    没查到、或明细没取全(东财或 SEC 翻页到上限)都记 partial,不当失败。"""
     r = result or {}
     rows = [x for x in r.get("rows") or [] if isinstance(x, dict)]
     dated = [x for x in rows if x.get("date")]
@@ -654,23 +589,19 @@ def results_dates_map(result: dict, ctx: dict) -> dict:
     ref = extracted(ctx, {"endpoint": ctx["script"], "rows": rows, "truncated": truncated, "pages": r.get("pages"), "total": r.get("total"),
                           "transport_raw_refs": transport})
     c = dict(ctx, raw_ref=ref)
-    hk = ctx["market"] == "HK"
     sec = ctx.get("source") == "sec"
-    what = "业绩公告" if hk else "业绩 8-K(Item 2.02)"
+    what = "业绩 8-K(Item 2.02)"
     extra = {"rows": len(rows), "truncated": truncated}
     cut = ""
-    if hk and truncated:
-        cut = f";{'、'.join(truncated)}超过一次能取的 500 条,更早的没取到"
-    elif sec and truncated:
+    if sec and truncated:
         cut = f";全文检索命中 {r.get('total')} 条(含附件和更正版),只取了前 {r.get('pages')} 页(每页 100 条),其余没取到"
-    elif not hk and truncated:
+    elif truncated:
         cut = f";只取到最近 {r.get('pages')} 页申报(每页 100 份),更早的没取到"
     if not dated:
-        why = f"没查到{what}" + ("" if hk else ";外国公司(ADR)用 6-K 报业绩,这里取不到") + cut
+        why = f"没查到{what};外国公司(ADR)用 6-K 报业绩,这里取不到" + cut
         return out([ev(c, "results_release_count", 0, "次", today_str(), currency="n/a", note=why)], status="partial", degraded=why, extra=extra)
     ds = sorted(x["date"] for x in dated)
-    how = ("按港交所分类(末期 / 中期 / 季度业绩)检索,时间是香港时间" if hk
-           else "SEC EDGAR 全文检索,按 8-K 自带的 items 只留 2.02(更正版 8-K/A 不算);日期是美东提交日" if sec
+    how = ("SEC EDGAR 全文检索,按 8-K 自带的 items 只留 2.02(更正版 8-K/A 不算);日期是美东提交日" if sec
            else "东财转载的 SEC 8-K,按栏目「8-K 2.02」筛;日期是美东提交日")
     evs = [ev(c, "results_release_count", len(dated), "次", f"{ds[0]}..{ds[-1]}", currency="n/a", note=how + cut)]
     for x in dated[:EV_ROWS]:
@@ -774,7 +705,7 @@ def global_quote_ref_map(result: dict, ctx: dict) -> dict:
     r = result or {}
     if not r.get("price"):
         return empty("行情为空(代码无效 / 该源不收录)")
-    code = str(r.get("quote_currency") or {"US": "USD", "HK": "HKD"}[ctx["market"]]).upper()
+    code = str(r.get("quote_currency") or ("USD" if ctx.get("market") == "US" else "")).upper()
     mu = _research_unit(code)
     if not mu:
         return empty(f"报价币种 {code} 不认识,不出金额证据")
@@ -795,7 +726,7 @@ def global_quote_ref_map(result: dict, ctx: dict) -> dict:
     for field, val in (("security_name", r.get("security_name")), ("security_name_en", r.get("name_en"))):
         if val:
             evs.append(ev(ctx, field, sanitize_untrusted(val, 80), "text", day, currency="n/a", as_of=day))
-    bnote = f"基准 {bench.get('name', '')}({bench.get('key', '')})报价时间 {bench.get('quote_time', '')};港美股没有可查的假期日历,以基准指数的报价日作参考交易日"
+    bnote = f"基准 {bench.get('name', '')}({bench.get('key', '')})报价时间 {bench.get('quote_time', '')};没有可查的假期日历,以基准指数的报价日作参考交易日"
     if ref:
         evs.append(ev(ctx, "reference_quote_day", ref, "date", ref, currency="n/a", as_of=ref, note=bnote))
         if to_float(bench.get("price")) is not None:

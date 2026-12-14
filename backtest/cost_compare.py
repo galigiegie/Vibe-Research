@@ -19,7 +19,7 @@ from backtest.strategies import BUILTIN
 # 两个引擎所有的费用和滑点参数。新加市场或费用项时这里要跟着补 ——
 # 测试会逐个市场核对：用这组参数建出来的引擎，费用为 0、成交价等于原价。
 ZERO_COST: Dict[str, float] = {
-    # A 股（engines/china_a.py）
+    # 佣金、印花税、过户费：引擎参数表里仍有这些键（港股规则表也用得到）
     "commission_rate": 0.0, "commission_min": 0.0, "stamp_tax": 0.0, "transfer_fee": 0.0, "slippage": 0.0,
     # 港美股、加拿大（engines/global_equity.py）
     "slippage_us": 0.0, "slippage_hk": 0.0, "slippage_ca": 0.0,

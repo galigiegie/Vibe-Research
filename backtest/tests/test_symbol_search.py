@@ -60,22 +60,17 @@ def fake(monkeypatch):
     return calls
 
 
-def test_candidates_keep_only_three_markets_and_drop_hk_derivatives(fake):
+def test_candidates_keep_only_us_stocks(fake):
     got = S.search("腾讯")
-    assert [m["symbol"] for m in got] == ["00700.HK", "01698.HK", "TME"], "指数 / 板块 / 权证 / 人民币柜台 / 粉单 / 期货都不进候选"
-    assert got[0] == {"symbol": "00700.HK", "name": "腾讯控股", "market": "HK", "kind": "港股", "board": "港股", "pinyin": "TXKG"}
-    assert fake == [("腾讯", S.FETCH_COUNT)], "向接口多要一些，筛掉之后才够数"
+    assert [m["symbol"] for m in got] == ["TME"], "港股、指数、板块、权证、粉单、期货都不进候选"
+    assert got[0]["market"] == "US" and got[0]["kind"] == "美股"
+    assert fake == [("腾讯", S.FETCH_COUNT)]
 
 
 @pytest.mark.parametrize("r, want", [
-    (row("688981", "中芯国际", "1", "科创板", "23"), ("688981", "CN", "股票")),
-    (row("300750", "宁德时代", "0", "深A", "AStock"), ("300750", "CN", "股票")),
-    (row("920047", "诺思兰德", "0", "京A", "NEEQ"), ("920047", "CN", "股票")),
-    (row("510300", "沪深300ETF华泰柏瑞", "1", "基金", "Fund"), ("510300", "CN", "场内基金")),
-    (row("02800", "盈富基金", "116", "港股", "HK"), ("02800.HK", "HK", "港股")),
-    (row("09988", "阿里巴巴-W", "116", "港股", "HK"), ("09988.HK", "HK", "港股")),
     (row("BRK_B", "伯克希尔哈撒韦-B", "106", "美股", "UsStock"), ("BRK.B", "US", "美股")),
     (row("SPY", "标普500ETF-SPDR", "107", "美股", "UsStock"), ("SPY", "US", "美股")),
+    (row("AAPL", "苹果", "105", "美股", "UsStock"), ("AAPL", "US", "美股")),
 ])
 def test_kept_rows(r, want):
     m = S._match_of(r)
@@ -91,6 +86,8 @@ def test_kept_rows(r, want):
     row("47001", "某界内证", "116", "港股", "HK"),                  # 界内证 47000–48999
     row("55555", "某牛熊证", "116", "港股", "HK"),                  # 牛熊证 49500–69999
     row("89988", "阿里巴巴-WR", "116", "港股", "HK"),               # 人民币柜台 80000–89999
+    row("688981", "中芯国际", "1", "科创板", "23"),
+    row("02800", "盈富基金", "116", "港股", "HK"),
     row("BRK", "布鲁克斯麦克唐纳集团", "155", "英股", "LSE"),
     row("3153", "八洲电机", "176", "日股", "JPX"),
     row("AP610", "苹果610", "115", "期货", "Futures"),
@@ -101,8 +98,8 @@ def test_dropped_rows(r):
 
 
 def test_limit_and_dedupe(fake, monkeypatch):
-    monkeypatch.setitem(SAMPLES, "dup", [row("600519", "贵州茅台", "1", "沪A")] * 3 + [row("000001", "平安银行", "0", "深A")])
-    assert [m["symbol"] for m in S.search("dup")] == ["600519", "000001"]
+    monkeypatch.setitem(SAMPLES, "dup", [row("AAPL", "苹果", "105", "美股")] * 3 + [row("MSFT", "微软", "105", "美股")])
+    assert [m["symbol"] for m in S.search("dup")] == ["AAPL", "MSFT"]
     assert len(S.search("腾讯", limit=1)) == 1
 
 
@@ -120,9 +117,6 @@ def test_api_failure_says_type_the_code(monkeypatch, capsys):
 
 @pytest.mark.parametrize("q, pick, reason", [
     ("AAPL", "AAPL", "代码一致"),
-    ("gzmt", "600519", "拼音一致"),
-    ("茅台", "600519", "只有一个候选"),
-    ("430047", "920047", "代码已变更：430047 → 920047"),
 ])
 def test_resolve_picks_when_unique(fake, q, pick, reason):
     it = S.resolve(q, S.search(q))
@@ -131,17 +125,16 @@ def test_resolve_picks_when_unique(fake, q, pick, reason):
 
 
 def test_resolve_exact_pinyin_beats_partial(fake, monkeypatch):
-    monkeypatch.setitem(SAMPLES, "txkg", [row("00700", "腾讯控股", "116", "港股", "HK", "TXKG"), row("01698", "腾讯音乐-SW", "116", "港股", "HK", "TXYYSW")])
-    it = S.resolve("txkg", S.search("txkg"))
-    assert it["pick"]["symbol"] == "00700.HK" and it["reason"] == "拼音一致"
-    name = S.resolve("腾讯控股", S.search("腾讯"))
-    assert name["pick"]["symbol"] == "00700.HK" and name["reason"] == "名称一致"
+    monkeypatch.setitem(SAMPLES, "pg", [row("AAPL", "苹果", "105", "美股", "UsStock", "PG"), row("MSFT", "微软", "105", "美股", "UsStock", "WR")])
+    it = S.resolve("pg", S.search("pg"))
+    assert it["pick"]["symbol"] == "AAPL" and it["reason"] == "拼音一致"
+    name = S.resolve("苹果", S.search("AAPL"))
+    assert name["pick"]["symbol"] == "AAPL" and name["reason"] == "名称一致"
 
 
 @pytest.mark.parametrize("q, reason", [
-    ("中国平安", "名称一致的有 2 个，请选一个"),   # A 股和港股同名
-    ("ndsd", "拼音一致的有 2 个，请选一个"),
-    ("pa", "有 2 个可能，请选一个"),
+    ("中国平安", "没找到"),
+    ("pa", "没找到"),
     ("伯克希尔", "有 2 个可能，请选一个"),
 ])
 def test_resolve_leaves_ambiguity_to_user(fake, q, reason):
@@ -151,16 +144,16 @@ def test_resolve_leaves_ambiguity_to_user(fake, q, reason):
 
 def test_ambiguous_rule_narrows_candidates(fake):
     it = S.build({"queries": ["ndsd", "pa"]})["items"]
-    assert [m["symbol"] for m in it[0]["matches"]] == ["300750", "03750.HK"], "拼音一致的两个宁德时代，美股债券 ETF 不列"
-    assert len(it[1]["matches"]) == 2, "没有规则命中时交回全部候选"
+    assert [m["symbol"] for m in it[0]["matches"]] == ["IBCA"]
+    assert it[1]["matches"] == [] and it[1]["reason"] == "没找到"
 
 
 def test_resolve_explicit_codes_survive_empty_search(fake):
     it = S.resolve("BRK.B", [])
     assert it["pick"]["symbol"] == "BRK.B" and it["pick"]["market"] == "US"
     assert "按代码原样使用" in it["reason"]
-    assert S.resolve("hk700", [])["pick"]["symbol"] == "00700.HK"
-    assert S.resolve("600519", [])["pick"]["market"] == "CN"
+    assert S.resolve("hk700", [])["pick"] is None
+    assert S.resolve("600519", [])["pick"] is None
     letters = S.resolve("zzzqqq", [])
     assert letters["pick"] is None and letters["reason"] == "没找到", "纯字母搜不到不能自动当美股代码（可能是拼错的拼音）"
     assert S.resolve("茅台啊", [])["pick"] is None
@@ -168,8 +161,7 @@ def test_resolve_explicit_codes_survive_empty_search(fake):
 
 # 和前端 lib/marketSymbol.ts 的 normalizeMarketSymbol 同一张表（desktop/test/symbol_search.test.ts 直接读这张表，改格式要两边一起看）
 NORMALIZE = [
-    ("600519", "600519"), ("sh600519", "600519"), ("600519.SZ", "600519"), ("bj920047", "920047"),
-    ("700", "00700.HK"), ("hk700", "00700.HK"), ("HK:00700", "00700.HK"), ("00700.hk", "00700.HK"),
+    ("600519", None), ("600519.SZ", None), ("700", None), ("hk700", None), ("HK:00700", None), ("00700.hk", None),
     ("AAPL", "AAPL"), ("usAAPL", "AAPL"), ("US:aapl", "AAPL"), ("brk.b", "BRK.B"), ("USB", "USB"),
     ("gzmt", "GZMT"), ("茅台", None), ("", None), ("600519x", None), ("1234567", None),
 ]
@@ -184,8 +176,8 @@ def test_batch(fake):
     out = S.build({"queries": ["茅台", "中国平安", "BRK.B", "zzzqqq"]})
     items = out["items"]
     assert [(i["query"], (i["pick"] or {}).get("symbol")) for i in items] == [
-        ("茅台", "600519"), ("中国平安", None), ("BRK.B", "BRK.B"), ("zzzqqq", None)]
-    assert [m["symbol"] for m in items[1]["matches"]] == ["601318", "02318.HK"], "有歧义时候选交回去"
+        ("茅台", None), ("中国平安", None), ("BRK.B", "BRK.B"), ("zzzqqq", None)]
+    assert items[1]["matches"] == []
     assert items[3]["code"] == "ZZZQQQ", "界面可以问用户「就按美股代码加？」"
     assert items[0]["code"] is None
 

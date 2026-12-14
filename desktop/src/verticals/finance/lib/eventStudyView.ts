@@ -15,20 +15,13 @@ export type EventKind = "earnings_forecast" | "holder_increase" | "holder_decrea
   | "earnings_release";
 /** 每类事件只在有来源的市场出现，和工具的 KINDS 对齐：A 股七类，港美股只有业绩公布。dateLabel 是逐次表里那一列日期叫什么 */
 export const EVENT_KINDS: { key: EventKind; label: string; markets: MarketCode[]; dateLabel: string }[] = [
-  { key: "earnings_forecast", label: "业绩预告", markets: ["CN"], dateLabel: "公告日" },
-  { key: "holder_increase", label: "重要股东增持", markets: ["CN"], dateLabel: "公告日" },
-  { key: "holder_decrease", label: "重要股东减持", markets: ["CN"], dateLabel: "公告日" },
-  { key: "buyback", label: "回购方案", markets: ["CN"], dateLabel: "首次公告日" },
-  { key: "survey", label: "机构调研", markets: ["CN"], dateLabel: "公告日" },
-  { key: "dragon_tiger", label: "龙虎榜", markets: ["CN"], dateLabel: "上榜日" },
-  { key: "lockup", label: "限售解禁", markets: ["CN"], dateLabel: "解禁日" },
-  { key: "earnings_release", label: "业绩公布", markets: ["HK", "US"], dateLabel: "发布日" },
+  { key: "earnings_release", label: "业绩公布", markets: ["US"], dateLabel: "发布日" },
 ];
 export const eventKindsFor = (m: MarketCode | null) => EVENT_KINDS.filter((k) => m !== null && k.markets.includes(m));
 export const eventDateLabel = (kind: string) => EVENT_KINDS.find((k) => k.key === kind)?.dateLabel ?? "日期";
 
 /** 卡片上说相对谁比（工具结果里也会带 benchmark_label，没跑之前先用这个） */
-export const EVENT_BENCHMARK: Record<MarketCode, string> = { CN: "沪深300", HK: "盈富基金（跟踪恒生指数）", US: "标普500 ETF（SPY）" };
+export const EVENT_BENCHMARK: Record<MarketCode, string> = { CN: "沪深300", HK: "恒生指数", US: "标普500 ETF（SPY）" };
 
 export interface EventHorizon { key: string; from: number; to: number; label: string }
 export interface EventRow {

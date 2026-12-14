@@ -678,9 +678,9 @@ def suggest_rows(keyword: str, count: int = 10) -> list[dict]:
 
 
 def stock_search(keyword: str, count: int = 10) -> list[dict]:
-    """东财全球搜索:[{code, name, mkt_num(105 NASDAQ / 106 NYSE / 107 美股 ETF / 116 港股), market_name, security_type}]"""
+    """东财全球搜索:[{code, name, mkt_num(105 NASDAQ / 106 NYSE / 107 美股 ETF), market_name, security_type}]"""
     out = []
-    mm = {"105": "NASDAQ", "106": "NYSE", "107": "US_OTHER", "116": "HK"}
+    mm = {"105": "NASDAQ", "106": "NYSE", "107": "US_OTHER"}
     for it in suggest_rows(keyword, count):
         mkt = str(it.get("MktNum", ""))
         if mkt in mm:
@@ -689,56 +689,54 @@ def stock_search(keyword: str, count: int = 10) -> list[dict]:
 
 
 def resolve_global_secid(symbol: str, market: str = "US") -> tuple[int, str]:
-    """→ (mkt_num, code):港股固定 116;美股先查搜索接口(精确匹配 Code),再按 105/106/107 逐个试 push2。进程内缓存。"""
-    from sources._http import norm_hk, us_ticker_for
+    """→ (mkt_num, code):美股先查搜索接口(精确匹配 Code),再按 105/106/107 逐个试 push2。进程内缓存。"""
+    from sources._http import us_ticker_for
+    if market != "US":
+        raise ValueError("market 只能是 US")
     key = (market, symbol.upper())
     if key in _GLOBAL_SECID:
         return _GLOBAL_SECID[key]
     res: Optional[tuple[int, str]]
-    if market == "HK":
-        res = (116, norm_hk(symbol))
-    else:
-        t = us_ticker_for("eastmoney", symbol)   # BRK.B → BRK_B（东财的写法）
-        res = None
-        try:
-            hits = [h for h in stock_search(t, 10) if str(h.get("code", "")).upper() == t and h["mkt_num"] in (105, 106, 107)]
-            if hits:
-                res = (hits[0]["mkt_num"], t)
-        except Exception:  # noqa: BLE001 — 搜索失败则逐个试
-            pass
-        if res is None:
-            for p_ in (105, 106, 107):
-                d = _push2_json("/api/qt/stock/get", params={"secid": f"{p_}.{t}", "fields": "f57,f58"}, timeout=10)
-                if d.get("data"):
-                    res = (p_, t)
-                    break
-        if res is None:
-            raise ValueError(f"东财未收录美股 {t}(105/106/107 均无数据)")
+    t = us_ticker_for("eastmoney", symbol)   # BRK.B → BRK_B（东财的写法）
+    res = None
+    try:
+        hits = [h for h in stock_search(t, 10) if str(h.get("code", "")).upper() == t and h["mkt_num"] in (105, 106, 107)]
+        if hits:
+            res = (hits[0]["mkt_num"], t)
+    except Exception:  # noqa: BLE001 — 搜索失败则逐个试
+        pass
+    if res is None:
+        for p_ in (105, 106, 107):
+            d = _push2_json("/api/qt/stock/get", params={"secid": f"{p_}.{t}", "fields": "f57,f58"}, timeout=10)
+            if d.get("data"):
+                res = (p_, t)
+                break
+    if res is None:
+        raise ValueError(f"东财未收录美股 {t}(105/106/107 均无数据)")
     _GLOBAL_SECID[key] = res
     return res
 
 
 def _secucode(symbol: str, market: str) -> str:
     mkt, code = resolve_global_secid(symbol, market)
-    return f"{code}.HK" if market == "HK" else f"{code}.{_MKT_SUFFIX.get(mkt, 'O')}"
+    return f"{code}.{_MKT_SUFFIX.get(mkt, 'O')}"
 
 
 def financial_statements_global(symbol: str, market: str = "US", statement: str = "income", page_size: int = 200) -> list[dict]:
-    """东财 datacenter 财报三表(美股 / 港股),按科目行展开:[{ITEM_NAME, AMOUNT, YOY_RATIO, REPORT, REPORT_DATE, CURRENCY, ACCOUNT_STANDARD, ...}]"""
-    rm = {"balance": {"us": "RPT_USF10_FN_BALANCE", "hk": "RPT_HKF10_FN_BALANCE"}, "income": {"us": "RPT_USF10_FN_INCOME", "hk": "RPT_HKF10_FN_INCOME"},
-          "cashflow": {"us": "RPT_USSK_FN_CASHFLOW", "hk": "RPT_HKSK_FN_CASHFLOW"}}
+    """东财 datacenter 财报三表(美股),按科目行展开:[{ITEM_NAME, AMOUNT, YOY_RATIO, REPORT, REPORT_DATE, CURRENCY, ACCOUNT_STANDARD, ...}]"""
+    rm = {"balance": "RPT_USF10_FN_BALANCE", "income": "RPT_USF10_FN_INCOME", "cashflow": "RPT_USSK_FN_CASHFLOW"}
     if statement not in rm:
         raise ValueError("statement 只能是 balance / income / cashflow")
-    return eastmoney_datacenter(rm[statement]["hk" if market == "HK" else "us"], filter_str=f'(SECUCODE="{_secucode(symbol, market)}")', page_size=page_size, sort_columns="REPORT_DATE", sort_types="-1")
+    return eastmoney_datacenter(rm[statement], filter_str=f'(SECUCODE="{_secucode(symbol, market)}")', page_size=page_size, sort_columns="REPORT_DATE", sort_types="-1")
 
 
 def key_indicators_global(symbol: str, market: str = "US", page_size: int = 4) -> list[dict]:
-    """东财 GMAININDICATOR 关键财务指标(中文字段名,美股 49 / 港股 75 列):[{REPORT_DATE, OPERATE_INCOME, BASIC_EPS, ROE_AVG, ...}]"""
-    return eastmoney_datacenter(f"RPT_{'HK' if market == 'HK' else 'US'}F10_FN_GMAININDICATOR", filter_str=f'(SECUCODE="{_secucode(symbol, market)}")', page_size=page_size, sort_columns="REPORT_DATE", sort_types="-1")
+    """东财 GMAININDICATOR 关键财务指标(中文字段名):[{REPORT_DATE, OPERATE_INCOME, BASIC_EPS, ROE_AVG, ...}]"""
+    return eastmoney_datacenter("RPT_USF10_FN_GMAININDICATOR", filter_str=f'(SECUCODE="{_secucode(symbol, market)}")', page_size=page_size, sort_columns="REPORT_DATE", sort_types="-1")
 
 
 def fund_flow_daily_global(symbol: str, market: str = "US", limit: int = 100) -> list[dict]:
-    """东财 push2his 日级资金流(美股 / 港股):[{date, main_net, small_net, mid_net, big_net, super_big_net, main_pct}]"""
+    """东财 push2his 日级资金流(美股):[{date, main_net, small_net, mid_net, big_net, super_big_net, main_pct}]"""
     mkt, code = resolve_global_secid(symbol, market)
     d = _push2his_json("/api/qt/stock/fflow/daykline/get", params={"secid": f"{mkt}.{code}", "klt": 101, "fields1": "f1,f2,f3,f7", "fields2": "f51,f52,f53,f54,f55,f56,f57", "lmt": limit}, timeout=15)
     rows = []
@@ -1043,39 +1041,6 @@ def _d10(v) -> str:
     return str(v or "")[:10].replace("/", "-")
 
 
-_SOUTHBOUND = {"all": "006", "sh": "002", "sz": "004"}
-
-
-def southbound_daily(channel: str = "all", page_size: int = 20) -> list[dict]:
-    """南向资金每日成交(港股通):channel = all 南向合计 / sh 港股通(沪) / sz 港股通(深)。
-    金额单位**百万港元**:与港交所官方日统计逐项核对一致(2026-10-08 港股通(沪)买入 27,150.21 / 卖出 23,313.78,港交所页面标注 HKD mil)。
-    [{date, net_buy, buy, sell, turnover, trades, accum_net_buy, hsi_close, hsi_change_pct}]"""
-    if channel not in _SOUTHBOUND:
-        raise ValueError("channel 只能是 all / sh / sz")
-    rows = _dc_strict("RPT_MUTUAL_DEAL_HISTORY", f'(MUTUAL_TYPE="{_SOUTHBOUND[channel]}")', page_size=page_size, sort_columns="TRADE_DATE")
-    return [{"date": _d10(r.get("TRADE_DATE")), "net_buy": r.get("NET_DEAL_AMT"), "buy": r.get("BUY_AMT"), "sell": r.get("SELL_AMT"), "turnover": r.get("DEAL_AMT"),
-             "trades": r.get("DEAL_NUM"), "accum_net_buy": r.get("ACCUM_DEAL_AMT"), "hsi_close": r.get("INDEX_CLOSE_PRICE"), "hsi_change_pct": r.get("INDEX_CHANGE_RATE"),
-             "channel": channel} for r in rows if r.get("TRADE_DATE")]
-
-
-def southbound_holding(code: str, page_size: int = 20) -> list[dict]:
-    """个股南向持股(港股通合计;源里沪 / 深两个口径回的是同一份合计,只取一份):
-    [{date, hold_shares(股), hold_value(港元), hold_ratio(占已发行港股 %), shares_change(股), close(港元)}]。
-    hold_ratio 已核对:腾讯 2026-09-30 持股 1,079,451,366 股 ÷ 港股股本 9,092,605,595 = 11.87%,源给 11.86。"""
-    from sources._http import norm_hk
-    hk = norm_hk(code)
-    rows = _dc_strict("RPT_MUTUAL_STOCK_HOLDRANKS", f'(SECUCODE="{hk}.HK")(MUTUAL_TYPE="002")', page_size=page_size, sort_columns="TRADE_DATE")
-    out, seen = [], set()
-    for r in rows:
-        day = _d10(r.get("TRADE_DATE") or r.get("HOLD_DATE"))
-        if not day or day in seen:
-            continue
-        seen.add(day)
-        out.append({"date": day, "name": r.get("SECURITY_NAME"), "hold_shares": r.get("HOLD_SHARES"), "hold_value": r.get("HOLD_MARKET_CAP"), "hold_ratio": r.get("HOLD_SHARES_RATIO"),
-                    "shares_change": r.get("HOLD_SHARES_CHANGE"), "close": r.get("CLOSE_PRICE")})
-    return out
-
-
 def top10_holders(code: str, free: bool = False, periods: int = 2) -> list[dict]:
     """十大股东(free=False)/ 十大流通股东(free=True),最近 periods 个报告期:
     [{period, rank, name, shares(股), ratio(%), change(源原文:不变 / 新进 / 增减股数), holder_type, updated}]。ratio:十大股东 = 占总股本;十大流通股东 = 占流通股本。"""
@@ -1113,8 +1078,10 @@ def suspensions(date: Optional[str] = None) -> dict:
 
 
 def company_profile_global(symbol: str, market: str = "US") -> dict:
-    """港股 / 美股公司画像(东财 F10 公司资料 + 证券资料合并):名称、行业、上市日、成立日、员工、注册地、董事长、财年结束日、港股股本 / 港股通标的(港股)、公司简介与主营(文本)。"""
-    pre = "HK" if market == "HK" else "US"
+    """美股公司画像(东财 F10 公司资料 + 证券资料合并):名称、行业、上市日、成立日、员工、注册地、董事长、财年结束日、公司简介与主营(文本)。"""
+    if market != "US":
+        raise ValueError("market 只能是 US")
+    pre = "US"
     sc = _secucode(symbol, market)
     org = (_dc_strict(f"RPT_{pre}F10_INFO_ORGPROFILE", f'(SECUCODE="{sc}")', page_size=1) or [{}])[0]
     sec = (_dc_strict(f"RPT_{pre}F10_INFO_SECURITYINFO", f'(SECUCODE="{sc}")', page_size=1) or [{}])[0]
@@ -1124,15 +1091,17 @@ def company_profile_global(symbol: str, market: str = "US") -> dict:
     return {"secucode": sc, "name": g("SECURITY_NAME_ABBR"), "org_name": org.get("ORG_NAME"), "name_en": org.get("ORG_EN_ABBR"), "industry": org.get("BELONG_INDUSTRY"),
             "market_board": org.get("BELONG_MARKET") or sec.get("TRADE_MARKET"), "security_type": sec.get("SECURITY_TYPE"), "listing_date": _d10(g("LISTING_DATE")),
             "found_date": _d10(org.get("FOUND_DATE")), "employees": org.get("EMP_NUM"), "reg_place": org.get("REG_PLACE"), "country": org.get("COUNTRY"), "chairman": org.get("CHAIRMAN"),
-            "fiscal_year_end": g("YEAR_SETTLE_DAY"), "hk_shares": org.get("HK_SHARES"), "trade_unit": sec.get("TRADE_UNIT"), "isin": g("ISIN_CODE"),
-            "southbound_sh": sec.get("GANGGUTONGBIAODIHU"), "southbound_sz": sec.get("GANGGUTONGBIAODISHEN"), "website": org.get("ORG_WEB"),
+            "fiscal_year_end": g("YEAR_SETTLE_DAY"), "trade_unit": sec.get("TRADE_UNIT"), "isin": g("ISIN_CODE"),
+            "website": org.get("ORG_WEB"),
             "profile": str(org.get("ORG_PROFILE") or "").strip(), "main_business": str(org.get("MAIN_BUSINESS") or "").strip()}
 
 
 def global_industry(symbol: str, market: str = "US") -> dict:
-    """港美股行业(东财 F10 公司资料,只取行业两列):{secucode, industry(东财的细分行业名), gics_path(港股才有:GICS 四级「一级-二级-三级-四级」)}。
+    """美股行业(东财 F10 公司资料,只取行业两列):{secucode, industry(东财的细分行业名), gics_path}。
     东财没有这只的公司资料(ETF / 基金多是这样)→ {};美股代码东财没收录 → ValueError(resolve_global_secid)。"""
-    pre = "HK" if market == "HK" else "US"
+    if market != "US":
+        raise ValueError("market 只能是 US")
+    pre = "US"
     sc = _secucode(symbol, market)
     org = (_dc_strict(f"RPT_{pre}F10_INFO_ORGPROFILE", f'(SECUCODE="{sc}")', page_size=1) or [{}])[0]
     if not org:
@@ -1140,32 +1109,6 @@ def global_industry(symbol: str, market: str = "US") -> dict:
     if org.get("SECUCODE") not in (None, sc):
         raise RuntimeError(f"东财公司资料请求 {sc},却返回了 {org.get('SECUCODE')}")
     return {"secucode": sc, "industry": (org.get("BELONG_INDUSTRY") or None), "gics_path": (org.get("INDUSTRY_TYPE") or None)}
-
-
-def hk_dividends(code: str, page_size: int = 20) -> list[dict]:
-    """港股分红派息(东财 F10):[{notice_date, year, kind, plan(源原文,如「每股派港币5.3元」), ex_date, pay_date, book_close}];方案文字原样给,不拆金额。"""
-    from sources._http import norm_hk
-    rows = _dc_strict("RPT_HKF10_MAIN_DIVBASIC", f'(SECURITY_CODE="{norm_hk(code)}")(IS_BFP="0")', page_size=page_size, sort_columns="NOTICE_DATE,EX_DIVIDEND_DATE", sort_types="-1,-1")
-    return [{"notice_date": _d10(r.get("NOTICE_DATE")), "year": r.get("YEAR"), "kind": r.get("REPORT_TYPE"), "plan": r.get("PLAN_EXPLAIN"), "ex_date": _d10(r.get("EX_DIVIDEND_DATE")),
-             "pay_date": _d10(r.get("DIVIDEND_DATE")), "book_close": r.get("TRANSFER_END_DATE")} for r in rows]
-
-
-def ah_pair(code: str, side: str = "A") -> Optional[dict]:
-    """A 股 ↔ H 股对照(东财 F10 基本资料 STR_CODEH):side=A 传 A 股代码,side=H 传港股代码;没有对应的另一边 → None。"""
-    if side == "A":
-        digits, market = norm_ticker(code, stock_only=True)
-        flt = f'(SECUCODE="{digits}.{market}")'
-    elif side == "H":
-        from sources._http import norm_hk
-        flt = f'(STR_CODEH="{norm_hk(code)}.HK")'
-    else:
-        raise ValueError("side 只能是 A / H")
-    rows = _dc_strict("RPT_F10_BASIC_ORGINFO", flt, page_size=2, sort_columns="", sort_types="")
-    r = rows[0] if rows else {}
-    a, h = str(r.get("SECUCODE") or ""), str(r.get("STR_CODEH") or "")
-    if not a or not h.upper().endswith(".HK"):
-        return None
-    return {"a_code": a.split(".")[0], "a_market": a.split(".")[-1], "a_name": r.get("STR_NAMEA") or r.get("SECURITY_NAME_ABBR"), "h_code": h.split(".")[0], "h_name": r.get("STR_NAMEH")}
 
 
 #: 东财公告栏目「8-K 2.02」(SEC 8-K 的 Item 2.02 经营业绩与财务状况,美国公司发业绩时提交)

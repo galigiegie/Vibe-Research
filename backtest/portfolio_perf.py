@@ -63,7 +63,7 @@ STALE_TRADING_DAYS = 5
 #: 另按工作日数到截止日：超过这么多个工作日没有新价格也提醒。放宽到两周，春节、国庆休市不误报
 STALE_WEEKDAYS = 10
 #: 市场 → (币种, 页面上的名字)。分组顺序也按这个来
-GROUPS = {"a_share": ("CNY", "A 股 · 人民币"), "hk_equity": ("HKD", "港股 · 港元"), "us_equity": ("USD", "美股 · 美元")}
+GROUPS = {"us_equity": ("USD", "美股 · 美元")}
 MARKET_TZ = {"a_share": "Asia/Shanghai", "hk_equity": "Asia/Hong_Kong", "us_equity": "America/New_York"}
 #: A 股单日收盘价比前一天低于这个比例（或高于下面那个）而前后 20 天没记送转，像是除权没录。
 #: 主板跌停 0.9、创业板 / 科创板 0.8，正常交易日跌不到 0.72

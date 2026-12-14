@@ -3,12 +3,8 @@
 给四个页面共用的搜索框和自选批量粘贴用，不需要模型。走东财搜索框同款联想接口（取数层
 ``sources.eastmoney.suggest_rows``），它本身认中文名、拼音首字母和代码：「gzmt」「茅台」「600519」都能到贵州茅台。
 
-🔴 只留本产品能处理的三地标的：沪深京 A 股（含科创板、创业板）、沪深场内基金（ETF / LOF）、
-   港股、美股。指数、板块、期货、期权、债券、场外基金、新三板、其他国家的股票一律不进候选。
-🔴 港股只留 00001–09999：按港交所《Stock Code Allocation Plan》（2026-03-12 版），
-   10000–29999 是衍生权证、47000–48999 是界内证、49500–69999 是牛熊证、80000–89999 是人民币柜台，
-   这些不是股票本身，搜「腾讯」时不该把一串「腾讯法兴七三购A」排进来。
-🔴 输出的代码是界面和台账用的规范形（``600519`` / ``00700.HK`` / ``BRK.B``），与前端 ``normalizeMarketSymbol`` 一致。
+🔴 只留美股。指数、板块、期货、期权、债券、基金、A 股、港股、其他国家的股票一律不进候选。
+🔴 输出的代码是界面和台账用的规范形（``AAPL`` / ``BRK.B``），与前端 ``normalizeMarketSymbol`` 一致。
 🔴 批量模式只在能唯一确定时才替用户选（代码完全一致、名称完全一致、拼音完全一致、或者只有一个候选）；
    有歧义就把候选交回去让用户点，不猜。
 
@@ -38,9 +34,7 @@ MAX_LIMIT = 20
 FETCH_COUNT = 20
 
 #: 东财 SecurityTypeName → 是否是本产品认的 A 股 / 场内基金（MktNum 为 0 深/京、1 沪）
-A_TYPES = {"沪A": "股票", "深A": "股票", "京A": "股票", "科创板": "股票", "创业板": "股票", "基金": "场内基金"}
 US_MKTS = {"105", "106", "107"}
-HK_MKT = "116"
 
 _US_TICKER = re.compile(r"^[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?$")
 
@@ -50,19 +44,10 @@ class SearchError(ValueError):
 
 
 def normalize_code(text: str) -> Optional[str]:
-    """把一段文字按「代码」理解成规范形；认不出返回 None。和前端 normalizeMarketSymbol 同一套规则。"""
+    """把一段文字按「美股代码」理解成规范形；认不出返回 None。和前端 normalizeMarketSymbol 同一套规则。"""
     raw = text.strip()
-    if not raw:
+    if not raw or re.match(r"^\d", raw) or re.search(r"\.hk$", raw, re.I) or re.match(r"^hk[:.]?\d{1,5}$", raw, re.I):
         return None
-    m = re.match(r"^(?:sh|sz|bj)(\d{6})$", raw, re.I) or re.match(r"^(\d{6})\.(?:sh|sz|bj)$", raw, re.I)
-    if m:
-        return m.group(1)
-    if re.fullmatch(r"\d{6}", raw):
-        return raw
-    m = re.match(r"^hk[:.]?(\d{1,5})$", raw, re.I) or re.match(r"^(\d{1,5})\.hk$", raw, re.I)
-    digits = m.group(1) if m else (raw if re.fullmatch(r"\d{1,5}", raw) else None)
-    if digits:
-        return f"{digits.zfill(5)}.HK"
     m = re.match(r"^us([A-Z][A-Za-z0-9]{0,9}(?:[.-][A-Za-z0-9]{1,4})?)$", raw) or \
         re.match(r"^us[:.]([a-z][a-z0-9]{0,9}(?:[.-][a-z0-9]{1,4})?)$", raw, re.I)
     ticker = (m.group(1) if m else raw).upper()
@@ -70,18 +55,13 @@ def normalize_code(text: str) -> Optional[str]:
 
 
 def _match_of(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """东财一行 → 本产品的候选；不是三地可处理的标的返回 None。"""
+    """东财一行 → 本产品的候选；不是美股返回 None。"""
     code = str(row.get("Code") or "").strip()
     name = str(row.get("Name") or "").strip()
     mkt = str(row.get("MktNum") or "")
-    stype = str(row.get("SecurityTypeName") or "")
     pinyin = str(row.get("PinYin") or "").upper()
     if not code or not name:
         return None
-    if mkt in ("0", "1") and re.fullmatch(r"\d{6}", code) and stype in A_TYPES:
-        return {"symbol": code, "name": name, "market": "CN", "kind": A_TYPES[stype], "board": stype, "pinyin": pinyin}
-    if mkt == HK_MKT and re.fullmatch(r"\d{5}", code) and 1 <= int(code) <= 9999:
-        return {"symbol": f"{code}.HK", "name": name, "market": "HK", "kind": "港股", "board": "港股", "pinyin": pinyin}
     if mkt in US_MKTS:
         ticker = code.upper().replace("_", ".")   # 东财把 BRK.B 写成 BRK_B
         if _US_TICKER.match(ticker):
@@ -106,7 +86,7 @@ def search(query: str, limit: int = DEFAULT_LIMIT) -> List[Dict[str, Any]]:
     try:
         rows = suggest_rows(query, FETCH_COUNT)
     except Exception as exc:  # noqa: BLE001 — 网络 / 风控 / 返回不是 JSON，统一成一句能看懂的话
-        raise SearchError(f"名称搜索暂时不通（{type(exc).__name__}），可以直接输入代码：600519 / 00700.HK / AAPL") from exc
+        raise SearchError(f"名称搜索暂时不通（{type(exc).__name__}），可以直接输入代码：AAPL") from exc
     out: List[Dict[str, Any]] = []
     seen = set()
     for row in rows:
@@ -137,15 +117,12 @@ def resolve(query: str, matches: List[Dict[str, Any]]) -> Dict[str, Any]:
         if len(hits) > 1:
             return {"pick": None, "reason": f"{why}的有 {len(hits)} 个，请选一个", "matches": hits}
     if not matches and code is not None and not re.fullmatch(r"[A-Z]+", code):
-        # 搜索索引里偶尔没有（如 BRK.B），但长得明确就是代码（6 位数字 / 港股 / 带股份类别的美股），按原样用
-        market = "HK" if code.endswith(".HK") else "CN" if re.fullmatch(r"\d{6}", code) else "US"
-        return {"pick": {"symbol": code, "name": "", "market": market, "kind": "", "board": "", "pinyin": ""},
+        # 搜索索引里偶尔没有（如 BRK.B），但长得明确就是带股份类别的美股代码，按原样用
+        return {"pick": {"symbol": code, "name": "", "market": "US", "kind": "", "board": "", "pinyin": ""},
                 "reason": "搜索里没有，按代码原样使用，请核对"}
     if len(matches) == 1:
         m = matches[0]
-        # 北交所老代码（43/83/87 开头）搜出来是迁移后的 920 号段，说清楚换了号
-        moved = code is not None and re.fullmatch(r"\d{6}", code) and m["market"] == "CN" and m["symbol"] != code
-        return {"pick": m, "reason": f"代码已变更：{code} → {m['symbol']}" if moved else "只有一个候选"}
+        return {"pick": m, "reason": "只有一个候选"}
     if not matches:
         return {"pick": None, "reason": "没找到"}
     return {"pick": None, "reason": f"有 {len(matches)} 个可能，请选一个"}
@@ -174,8 +151,8 @@ def build(req: Dict[str, Any]) -> Dict[str, Any]:
 
 
 CATALOG = {
-    "description": "按代码、中文名或拼音首字母找 A 股 / 场内基金 / 港股 / 美股，给出规范代码。"
-                   "批量模式只在能唯一确定时替你选，有歧义就列出候选。不含指数、期货、期权、权证和牛熊证。",
+    "description": "按代码、中文名或拼音首字母找美股，给出规范代码。"
+                   "批量模式只在能唯一确定时替你选，有歧义就列出候选。不含 A 股、港股、指数、期货、期权。",
     "parameters": {
         "query": "一个搜索词，如 gzmt / 茅台 / 600519 / 腾讯 / AAPL",
         "limit": f"最多返回几个候选（1–{MAX_LIMIT}，默认 {DEFAULT_LIMIT}）",

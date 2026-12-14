@@ -1,4 +1,4 @@
-"""百度股市通源:港股 / 美股估值历史(市盈率 TTM / 市净率 / 总市值等)。零鉴权。"""
+"""百度股市通源:美股估值历史(市盈率 TTM / 市净率 / 总市值等)。零鉴权。"""
 from __future__ import annotations
 
 import os
@@ -13,10 +13,10 @@ VALUATION_PERIODS = ("近一年", "近三年", "全部")
 
 
 def valuation_history_global(symbol: str, market: str = "US", indicators: str = "市盈率(TTM),市净率,总市值", period: str = "近一年") -> dict:
-    """百度股市通港股 / 美股估值历史(opendata resource_id=51171,零鉴权):每个指标一次请求。
-    🔴 港股序列按自然日给点、周六日沿用前一个值 —— 这里去掉周六日;港股公众假期没有日历可查,仍会出现沿用前值的点(note 里写明)。
+    """百度股市通美股估值历史(opendata resource_id=51171,零鉴权):每个指标一次请求。
+    源按自然日给点、周六日沿用前一个值 —— 这里去掉周六日;公众假期没有日历可查,仍会出现沿用前值的点(note 里写明)。
     {market, symbol, period, series: {指标: {unit, rows:[[date, value]], dropped_weekend}}, errors: {指标: 原因}}"""
-    from sources._http import assert_us_ticker, norm_hk
+    from sources._http import assert_us_ticker
     from datetime import date as _date
     if period not in VALUATION_PERIODS:
         raise ValueError(f"period 只能是 {' / '.join(VALUATION_PERIODS)}")
@@ -24,7 +24,9 @@ def valuation_history_global(symbol: str, market: str = "US", indicators: str = 
     bad = [x for x in wanted if x not in VALUATION_INDICATORS]
     if bad or not wanted:
         raise ValueError(f"indicators 只能取 {' / '.join(VALUATION_INDICATORS)}(逗号分隔),收到 {bad or indicators!r}")
-    code, mkt = (norm_hk(symbol), "hk") if market == "HK" else (assert_us_ticker(symbol), "us")
+    if market != "US":
+        raise ValueError("market 只能是 US")
+    code, mkt = assert_us_ticker(symbol), "us"
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://gushitong.baidu.com/"}
     series, errors = {}, {}
     for ind in wanted:

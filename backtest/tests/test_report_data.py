@@ -99,8 +99,8 @@ def test_tables_and_charts_match_engine_artifacts(tmp_path, monkeypatch):
     import backtest.run as RUN
     from backtest.cli import _result_view
 
-    frames = _trend_frames(520, ("600519.SH",))
-    idx = frames["600519.SH"].index
+    frames = _trend_frames(520, ("AAPL",))
+    idx = frames["AAPL"].index
     index_close = pd.Series(3000 * np.exp(np.cumsum(np.cos(np.arange(len(idx)) / 13) * 0.004)), index=idx)
     index_frame = pd.DataFrame({"open": index_close, "high": index_close, "low": index_close,
                                 "close": index_close, "volume": 1.0}, index=idx)
@@ -111,8 +111,8 @@ def test_tables_and_charts_match_engine_artifacts(tmp_path, monkeypatch):
             self.failures, self.provenance = {}, {}
             self.benchmark_failures, self.benchmark_provenance = {}, {}
         def fetch(self, codes, *a, **k):
-            return {c: (index_frame if c == "INDEX:sh000300" else frames[c]) for c in codes
-                    if c == "INDEX:sh000300" or c in frames}
+            return {c: (index_frame if c == "INDEX:SPY" else frames[c]) for c in codes
+                    if c == "INDEX:SPY" or c in frames}
 
     class Swing:
         name = "摆动"
@@ -120,7 +120,7 @@ def test_tables_and_charts_match_engine_artifacts(tmp_path, monkeypatch):
             return {c: (df["close"] > df["close"].rolling(20).mean()).astype(float) for c, df in dm.items()}
 
     monkeypatch.setattr(RUN, "VibeLoader", FakeLoader)
-    plan = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2022-12-31", style="swing")
+    plan = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2022-12-31", style="swing")
     try:
         r = RUN.run(plan, Swing(), run_dir=tmp_path)
     finally:
@@ -134,7 +134,7 @@ def test_tables_and_charts_match_engine_artifacts(tmp_path, monkeypatch):
     assert ch["benchmark"] == [float(v) for v in csv["benchmark_equity"]]
     m = r.metrics
     assert min(ch["drawdown"]) == pytest.approx(m["max_drawdown"])
-    assert m["benchmark_ticker"] == "INDEX:sh000300" and m["benchmark_label"] == "沪深300指数"
+    assert m["benchmark_ticker"] == "INDEX:SPY" and "SPY" in m["benchmark_label"]
     assert m["benchmark_return"] == pytest.approx(index_close.iloc[-1] / index_close.iloc[0] - 1, abs=1e-6)
     monthly = view["tables"]["monthly"]
     rets = [v for row in monthly["ret"] for v in row if v is not None]

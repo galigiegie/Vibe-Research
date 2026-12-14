@@ -86,7 +86,7 @@ const numOrNull = (s: string): number | null => (s.trim() === "" ? null : Number
 /** 表单 → 台账记录。只放这一类要的字段;不对返回原因(与后端重放的检查同口径,后端照样再查) */
 export function tradeRecord(f: TradeForm): { record: Record<string, unknown> } | { error: string } {
   const symbol = normalizeMarketSymbol(f.symbol);
-  if (!symbol) return { error: "请输入 A 股、港股或美股代码" };
+  if (!symbol) return { error: "请输入美股代码，如 AAPL" };
   // 与后端重放同一句话：B 股按美元、港元计价，当人民币算会混进合计（第四轮审计 C1）
   if (/^(?:900|200)\d{3}$/.test(symbol)) return { error: "B 股(900、200 开头)暂不支持:按美元、港元计价,并进人民币合计会算错" };
   if (!isRealDay(f.date)) return { error: "请填写有效日期,格式 YYYY-MM-DD,或用旁边的日历选择" };

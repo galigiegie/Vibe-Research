@@ -42,7 +42,7 @@ from backtest.engines._market_hooks import _detect_market
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FETCH_SCRIPT = REPO_ROOT / ".agents" / "skills" / "data-access" / "scripts" / "fetch_endpoint.py"
 
-SUPPORTED_MARKETS = ("a_share", "us_equity", "hk_equity")
+SUPPORTED_MARKETS = ("us_equity",)
 #: 引擎按 bar 撮合，这一版只喂日线。上游支持的分钟级要等做 T 那一期。
 SUPPORTED_INTERVALS = ("1D", "1d", "D", "day", "daily")
 
@@ -72,11 +72,9 @@ class IndexSpec:
 
 INDEX_PREFIX = "INDEX:"
 INDEX_BENCHMARKS: Dict[str, IndexSpec] = {
-    "a_share": IndexSpec("INDEX:sh000300", "沪深300指数", "a_share", "tx_kline", "sh000300"),
     "us_equity": IndexSpec("INDEX:SPY", "标普500 ETF（SPY）", "us_equity", "yahoo_kline", "SPY"),
-    "hk_equity": IndexSpec("INDEX:02800.HK", "盈富基金（02800.HK，跟踪恒生指数）", "hk_equity", "yahoo_kline", "02800.HK"),
 }
-INDEX_BASIS = "对照是价格序列，不含分红再投资；港美股用跟踪指数的 ETF 收盘价代替指数。"
+INDEX_BASIS = "对照是价格序列，不含分红再投资；用跟踪指数的 ETF 收盘价代替指数。"
 
 
 def index_spec(ticker: str) -> Optional[IndexSpec]:
@@ -196,11 +194,8 @@ def bare(code: str) -> str:
 
 #: 三种支持的写法 → 市场。**由我们自己判**，不依赖上游的兜底。
 _SHAPES: tuple[tuple[Any, str], ...] = (
-    (re.compile(r"^\d{6}\.(SZ|SH|BJ)$", re.I), "a_share"),
-    (re.compile(r"^\d{3,5}\.HK$", re.I), "hk_equity"),
     # 美股代码 1-5 位字母（NYSE / Nasdaq 的实际上限）。
-    # ⚠️ 放宽到 10 位就会把 EURUSD / BTCUSDT 收进来 —— 它们随后会被上游的兜底
-    #    判成 a_share 拿去查 baostock。**第一版这里就是写宽了，被测试抓出来的。**
+    # 放宽到 10 位会把 EURUSD / BTCUSDT 收进来。加密代码的分类在 _market_hooks，这一版回测还不接。
     (re.compile(r"^[A-Z]{1,5}$"), "us_equity"),
 )
 
@@ -217,8 +212,7 @@ def market_of(code: str) -> str:
     mine = next((m for pat, m in _SHAPES if pat.fullmatch(c)), None)
     if mine is None:
         raise LoaderError(
-            f"认不出 {code!r} 是哪个市场的代码。这一版认这三种写法："
-            "A股 600519.SH / 美股 AAPL / 港股 00700.HK"
+            f"认不出 {code!r} 是美股代码。这一版认 AAPL 这种写法"
         )
     theirs = _detect_market(c)
     if theirs != mine:
@@ -633,33 +627,18 @@ class VibeLoader:
     def _fetch_one(self, code: str, start_date: str, end_date: str):
         mkt = market_of(code)
         if mkt not in SUPPORTED_MARKETS:
-            raise LoaderError(f"这一版只支持 A股 / 美股 / 港股，{code} 判为 {mkt}")
+            raise LoaderError(f"这一版只支持美股，{code} 判为 {mkt}")
 
-        if mkt == "a_share":
-            assert_a_share_stock(code)
-            if code.endswith(".BJ") and date.fromisoformat(start_date) < date(2021, 11, 15):
-                raise LoaderError("北交所仅支持 2021-11-15 起的区间；此前精选层/新三板规则未建模")
-            endpoint = "bs_kline_qfq"
-            args = {"start_date": start_date, "end_date": end_date, "fields": _A_FIELDS}
-            # 🔴 传**带后缀**的写法。只传六位的话端点会用自己的规则重判，
-            #    而它的规则与我们的不一定一致 —— 实测 000001 被判成平安银行(sz)，
-            #    要上证综指(sh)的人会拿到一只银行股，**全程不报错**。
-            symbol = code
-            parse = _frame_from_baostock
-        else:
-            endpoint = "yahoo_kline"
-            args = {"interval": "1d", "range_": _yahoo_range(start_date, end_date)}
-            symbol = code if mkt == "hk_equity" else bare(code)
-            parse = _frame_from_yahoo
+        endpoint = "yahoo_kline"
+        args = {"interval": "1d", "range_": _yahoo_range(start_date, end_date)}
+        symbol = bare(code)
+        parse = _frame_from_yahoo
 
         env = _run_fetch(endpoint, symbol, args, self.out_dir, self.python, self.timeout)
         if env.get("status") == "failed":
             raise LoaderError(f"{endpoint} 返回 failed：{env.get('note') or '未说明原因'}")
         payload, refs = _raw_rows(env, self.out_dir)
-        if mkt == "a_share":
-            _assert_same_instrument(code, payload)
-        else:
-            _assert_yahoo_daily(payload)
+        _assert_yahoo_daily(payload)
         df, dropped = parse(payload)
 
         # Yahoo 拿的是整窗口，切到请求区间；baostock 已经按日期取过了，切一次也无害
@@ -673,10 +652,6 @@ class VibeLoader:
                 raise LoaderError(f"索引分辨率没钉住：{df.index.dtype}（应为 datetime64[ns]）")
 
         notes = ["停牌 / 无成交 %d 根已剔除" % dropped] if dropped else []
-        if mkt == "a_share" and self.limit_prices and not df.empty:
-            df, more_refs, limit_note = self._with_unadjusted(code, start_date, end_date, df)
-            refs = refs + more_refs
-            notes += [limit_note] if limit_note else []
 
         prov = SymbolProvenance(
             code=code, market=mkt, endpoint=endpoint, raw_refs=refs, rows=len(df),
