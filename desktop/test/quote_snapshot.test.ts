@@ -41,6 +41,27 @@ test("自动取数要求 fresh，时间跟随价格证据，不把缓存收到�
   } finally { backend.fetch = original; }
 });
 
+test("超过 50 只分批取行情，^ 指数不放进请求", async () => {
+  const original = backend.fetch;
+  const seen: { codes: string[] }[] = [];
+  backend.fetch = async (endpoint, opts) => {
+    const codes = (opts?.args?.codes ?? []) as string[];
+    seen.push({ codes });
+    assert.equal(endpoint, "tx_quotes_batch");
+    assert.ok(codes.length <= 50, `一批 ${codes.length} 只，超过参数上限`);
+    assert.ok(codes.every((c) => !c.includes("^")));
+    return { cached: false, fetched_at: "t", envelope: { evidence: [] } } as FetchResult;
+  };
+  try {
+    const symbols = Array.from({ length: 120 }, (_, i) => `A${i}`);
+    const quotes = await api.quote([...symbols, "^SOX", "U"].join(","), true);
+    assert.deepEqual(seen.map((s) => s.codes.length), [50, 50, 21]);
+    assert.equal(seen.at(-1)?.codes.at(-1), "usU");
+    assert.equal(quotes["^SOX"], undefined);
+    assert.equal(Object.keys(quotes).length, 0);
+  } finally { backend.fetch = original; }
+});
+
 test("混合市场显示最早快照；空值与缺时间不伪造新时间", () => {
   const old = { price: 10, fetched_at: "2026-09-03T12:00:00Z" };
   const fresh = { price: 20, fetched_at: "2026-09-04T12:00:00Z" };

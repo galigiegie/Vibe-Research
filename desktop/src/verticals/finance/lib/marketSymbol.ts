@@ -1,20 +1,27 @@
 /**
- * 美股代码的唯一规范形：`AAPL` / `BRK.B`。
+ * 美股代码的唯一规范形：`AAPL` / `BRK.B` / `U` / `^GSPC`。
  *
- * 用户可以粘贴 `usAAPL` / `US:AAPL`。六位数字和港股代码不收。
+ * 用户可以粘贴 `usAAPL` / `US:AAPL`，指数可以粘贴 `^gspc`。六位数字和港股代码不收。
  * 类型里仍留着 CN / HK，是为了旧台账行还能被标成「不是美股」而不是静默当成美元。
+ * Yahoo 的 `^` 指数没有腾讯 `us` 键（腾讯用 `usDJI` / `usIXIC` / `usINX`）。查询时跳过，名单里保留。
  */
 
 export type MarketCode = "CN" | "HK" | "US";
 export type CurrencyCode = "CNY" | "HKD" | "USD";
 
 const US_TICKER = /^[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?$/;
+const US_INDEX = /^\^[A-Z][A-Z0-9]{0,9}$/;
 
 export function normalizeMarketSymbol(value: unknown): string | null {
   const raw = String(value ?? "").trim();
   if (!raw) return null;
 
   if (/^\d/.test(raw) || /\.hk$/i.test(raw) || /^hk[:.]?\d{1,5}$/i.test(raw)) return null;
+
+  if (raw.startsWith("^")) {
+    const index = raw.toUpperCase();
+    return US_INDEX.test(index) ? index : null;
+  }
 
   // 兼容腾讯批量行情的 `usAAPL` 以及常见的 `US:AAPL`。
   // 🔴 不能对无分隔符写 `/i`：`USB` 本身就是合法美股代码，会被误拆成 `B`。
@@ -39,10 +46,13 @@ export function currencyLabel(currency: CurrencyCode): string {
   return currency === "CNY" ? "人民币" : currency === "HKD" ? "港元" : "美元";
 }
 
-/** 台账规范形 → 腾讯批量行情入参。 */
+/**
+ * 台账规范形 → 腾讯批量行情入参。
+ * `^` 指数（`^SOX`、`^TNX`、`^GSPC`）腾讯这套键认不了；返回 null，调用方不放进批量请求，页面显示 —。
+ */
 export function quoteQueryOfSymbol(value: unknown): string | null {
   const symbol = normalizeMarketSymbol(value);
-  if (!symbol) return null;
+  if (!symbol || symbol.startsWith("^")) return null;
   const market = marketOfSymbol(symbol);
   if (market === "US") return `us${symbol}`;
   return null;

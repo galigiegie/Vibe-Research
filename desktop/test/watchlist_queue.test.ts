@@ -43,6 +43,20 @@ test("研究页连着加两只自选：两只都留在台账里（审计 C3）",
   } finally { f.restore(); }
 });
 
+test("一次保存 150 只自选，含单字母和 ^ 指数，不截断", async () => {
+  const f = fakeLedger();
+  try {
+    await hydrateWatch();
+    const pasted = "UBER DASH GILD SNAP GE DIS BAC CSCO CRM NOW AVGO TSM AMAT ARM ^SOX SOXX SOXL SOXS XLV U PLTR ABBV JNJ PFE TMF ^TNX XLU ^TYX HESAY RACE UNH COIN HOOD RIVN TEM ISRG JPM SOFI UPST CAT CRWD HIMS MSTR OXY CRCL ASML IBM ORCL DUOL CRWV CWVX CORD SPOT HD USO CVNA SLV CEG INTU WMT IGV EWJ IVES ADBE SNOW PONY COST VGT SMH KO MO SPCX RKLB UAL DAL JETS ON MCD DRAM SNDK KLAC SKHY GLDM IAUM SYM RBLX ROBO APP HUBS NKE BSX WDC BE VIK MRNA AFRM VST LEN DHI BSP".split(/\s+/);
+    const extra = Array.from({ length: 50 }, (_, i) => `Z${String(i).padStart(2, "0")}`);
+    const codes = [...pasted, ...extra];
+    assert.equal(codes.length, 150);
+    await saveWatch(codes);
+    assert.deepEqual(f.rows.map((r) => r.symbol), codes);
+    assert.deepEqual(loadWatch(), codes);
+  } finally { f.restore(); }
+});
+
 test("🔴 加自选时读台账失败、补读也失败：这只从缓存撤掉，恢复后能重试，台账里只有一条（审计第二轮，C3 修复引入）", async () => {
   const f = fakeLedger();
   const ok = backend.ledger;

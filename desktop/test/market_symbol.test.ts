@@ -23,6 +23,12 @@ test("美股写法归一成唯一台账代码", () => {
   assert.equal(normalizeMarketSymbol("USB"), "USB", "合法的 US 开头美股不能被当成行情前缀拆掉");
   assert.equal(normalizeMarketSymbol("usb"), "USB", "小写美股代码也应按用户代码归一化");
   assert.equal(normalizeMarketSymbol("brk.b"), "BRK.B");
+  assert.equal(normalizeMarketSymbol("U"), "U");
+  assert.equal(normalizeMarketSymbol("^SOX"), "^SOX");
+  assert.equal(normalizeMarketSymbol("^gspc"), "^GSPC");
+  assert.equal(normalizeMarketSymbol("^TNX"), "^TNX");
+  assert.equal(normalizeMarketSymbol("^"), null);
+  assert.equal(normalizeMarketSymbol("^1"), null);
   for (const bad of ["", "1234567", "00700.HK/../../x", "AAPL!", "贵州茅台"]) {
     assert.equal(normalizeMarketSymbol(bad), null, bad);
   }
@@ -30,8 +36,8 @@ test("美股写法归一成唯一台账代码", () => {
 
 test("批量粘贴去重，只留美股", () => {
   assert.deepEqual(
-    parseMarketSymbols("600519, AAPL\n00700.HK、hk00700  MSFT  BRK.B"),
-    ["AAPL", "MSFT", "BRK.B"],
+    parseMarketSymbols("600519, AAPL\n00700.HK、hk00700  MSFT  BRK.B U ^sox"),
+    ["AAPL", "MSFT", "BRK.B", "U", "^SOX"],
   );
   // Yahoo 写法 BRK-B 归一成腾讯认的 BRK.B，和 BRK.B 去重；多字母后缀（优先股等）不动
   assert.deepEqual(parseMarketSymbols("BRK-B brk.b BF-B BAC-PL"), ["BRK.B", "BF.B", "BAC-PL"]);
@@ -42,6 +48,7 @@ test("台账代码与腾讯查询键可往返，市场和币种不混", () => {
   const cases = [
     ["AAPL", "usAAPL", "US", "USD"],
     ["MSFT", "usMSFT", "US", "USD"],
+    ["U", "usU", "US", "USD"],
   ] as const;
   for (const [symbol, query, market, currency] of cases) {
     assert.equal(quoteQueryOfSymbol(symbol), query);
@@ -49,6 +56,11 @@ test("台账代码与腾讯查询键可往返，市场和币种不混", () => {
     assert.equal(marketOfSymbol(symbol), market);
     assert.equal(currencyOfSymbol(symbol), currency);
   }
+  assert.equal(quoteQueryOfSymbol("^SOX"), null, "腾讯批量键没有 ^ 指数，不放进请求");
+  assert.equal(quoteQueryOfSymbol("^GSPC"), null);
+  assert.equal(marketOfSymbol("^SOX"), "US");
+  assert.equal(symbolFromQuoteKey("^SOX"), "^SOX");
+  assert.equal(symbolFromQuoteKey("us^SOX"), "^SOX");
 });
 
 test("实时轮询按纽约时间判断", () => {

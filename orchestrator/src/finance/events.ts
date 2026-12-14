@@ -16,7 +16,7 @@ import { localClock } from "../notify.ts";
 import type { LedgerRecord } from "../ledger.ts";
 import { fetchEndpoint, ledgerSnapshot, type ServiceContext } from "../service.ts";
 import type { Consistency } from "../snapshot.ts";
-import { SCHEDULE_TZ, failedNote, pool, quoteCodeOf, symbolOfQuoteKey } from "./schedule.ts";
+import { SCHEDULE_TZ, failedNote, pool, quoteBatches, symbolOfQuoteKey } from "./schedule.ts";
 import { heldFromLedger } from "./holdings.ts";
 
 export type EventKind = "disclosure" | "lockup" | "dividend" | "earnings" | "macro" | "criterion" | "review" | "action";
@@ -272,9 +272,14 @@ export async function eventCalendar(ctx: ServiceContext, query: Record<string, s
   const nameless = list.filter((s) => !s.name);
   if (nameless.length) {
     try {
-      const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes: nameless.map((s) => quoteCodeOf(s.symbol)) }, consistency, signal });
-      const names = quoteNames(r.envelope);
-      for (const s of nameless) s.name = names.get(s.symbol) ?? "";
+      for (const codes of quoteBatches(nameless.map((s) => s.symbol))) {
+        const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes }, consistency, signal });
+        const names = quoteNames(r.envelope);
+        for (const s of nameless) {
+          const name = names.get(s.symbol);
+          if (name) s.name = name;
+        }
+      }
     } catch (e) {
       if (signal.aborted) throw e;   // 名字只是显示用,取不到就显示代码
     }
