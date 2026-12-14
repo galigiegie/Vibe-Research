@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 
 const INPUT = "rounded-lg border border-border bg-background/60 px-3 py-2 text-sm";
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50";
-// 任务状态不用红 / 绿:A 股里红绿是涨跌,「已运行」显示成绿色、「失败」显示成红色容易看反
+// 任务状态不用红 / 绿:美股绿涨红跌,「已运行」涂成绿色、「失败」涂成红色会被读成涨跌
 const TONE = { ok: "text-foreground/80", warn: "text-warning", bad: "text-warning font-medium", muted: "text-muted-foreground" } as const;
 
 const errText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e));

@@ -106,7 +106,7 @@ export const VERDICT_TABS: { key: CheckState; label: string }[] = [
   { key: "unmet", label: "有不满足" },
 ];
 
-/** 状态的样式。不用红绿:红绿在这里表示涨跌,条件满足与否不带涨跌含义 */
+/** 状态的样式。不用红绿:这里绿涨红跌,条件满足与否不带涨跌含义 */
 export const STATE_META: Record<CheckState, { label: string; tone: string }> = {
   met: { label: "满足", tone: "border-primary/40 text-primary" },
   unmet: { label: "不满足", tone: "border-border text-muted-foreground" },

@@ -10,6 +10,7 @@ import { GlassCard } from "@/components/ui/GlassCard";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { SaveNoteButton } from "@/components/ui/SaveNoteButton";
 import { api, type GlobalIndex, type MacroProbability } from "@/lib/api";
+import { signedTone } from "@/lib/priceTone";
 import { chatStream, hasLlm } from "@/lib/llm";
 
 /** 美东日历日,当作这一屏的业务日 */
@@ -124,7 +125,7 @@ export function DailyReview() {
               <div key={g.key} className="rounded-lg border border-border px-3 py-2" title={g.note || undefined}>
                 <p className="text-[11px] text-muted-foreground">{g.region} · {g.name}</p>
                 <p className="font-mono text-lg">{g.price ?? "—"}</p>
-                <p className="font-mono text-xs text-muted-foreground">{pct(g.change_pct)}</p>
+                <p className={`font-mono text-xs ${signedTone(g.change_pct, "text-muted-foreground")}`}>{pct(g.change_pct)}</p>
               </div>
             ))}
           </div>

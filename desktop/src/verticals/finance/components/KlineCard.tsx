@@ -7,6 +7,7 @@ import { SegmentedToggle } from "@/components/ui/SegmentedToggle";
 import { usePalette } from "@/components/ui/chartPalette";
 import { ApiError, backend } from "@/lib/backend";
 import { fmtChange, fmtPrice, fmtVolume, klineOption, parseKline, type KlineResult } from "@/lib/klineView";
+import { signedTone } from "@/lib/priceTone";
 
 type Period = "day" | "week" | "month";
 type Adjust = "qfq" | "hfq" | "none";
@@ -19,7 +20,7 @@ const looksLikeAShare = (s: string) => /^(\d{6}(\.(SH|SZ|BJ))?|(SH|SZ|BJ)\.\d{6}
 
 /**
  * 个股走势：K 线 + 均线 + 成交量。数据来自 K 线工具（不需要接 AI）。
- * 🔴 只画行情，不画买卖点；红涨绿跌。
+ * 🔴 只画行情，不画买卖点；绿涨红跌。
  */
 export function KlineCard({ symbol, title, action }: { symbol: string; title?: string; action?: ReactNode }) {
   const palette = usePalette();
@@ -52,7 +53,7 @@ export function KlineCard({ symbol, title, action }: { symbol: string; title?: s
   const aShare = view ? view.market === "a_share" : aShareCode;
   const s = view?.series;
   const last = s ? s.dates.length - 1 : -1;
-  const tone = (x: number | null | undefined) => (x == null || x === 0 ? "" : x > 0 ? "text-danger" : "text-success");
+  const tone = (x: number | null | undefined) => signedTone(x, "");
 
   return (
     <GlassCard className="mb-4">

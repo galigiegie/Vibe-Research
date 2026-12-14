@@ -2,7 +2,7 @@
  * 个股 K 线：解析 K 线工具（backtest.kline）的输出，生成 ECharts 配置。
  *
  * 🔴 图里的每个数都直接取自工具：均线、涨跌幅、成交量单位换算都在工具里算好，这里不重算。
- * 🔴 红涨绿跌；只画 K 线、均线、成交量，不画买卖点或任何信号标记。
+ * 🔴 绿涨红跌；只画 K 线、均线、成交量，不画买卖点或任何信号标记。
  */
 import type { ChartPalette } from "./backtestView.ts";
 
@@ -112,7 +112,7 @@ export function barRises(s: KlineSeries, i: number): boolean {
 /** 默认显示最近多少根：日线约半年、周线两年、月线十年；其余用缩放条拖出来。 */
 export const VISIBLE_BARS: Record<string, number> = { day: 120, week: 104, month: 120 };
 
-/** 均线颜色：避开红绿（那是涨跌的颜色），亮暗两种底色上都看得清。 */
+/** 均线颜色：避开红绿（绿涨红跌，留给涨跌），亮暗两种底色上都看得清。 */
 const MA_COLORS = ["#8b8f98", "#d4a017", "#a855f7", "#3b82f6"];
 
 const escape = (x: string) => x.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

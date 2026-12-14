@@ -16,11 +16,11 @@ import { KlineCard } from "@/components/KlineCard";
 import { SortTh } from "@/components/ui/SortTh";
 import { useTableSort } from "@/hooks/useTableSort";
 import { currencyRank, sortRows, type SortDir, type SortValue } from "@/lib/tableSort";
+import { signedTone } from "@/lib/priceTone";
 import { cn } from "@/lib/utils";
 
-// A 股红涨绿跌（与整个看板一致）。
-const color = (v: number | null | undefined) =>
-  v == null ? "text-muted-foreground" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "text-muted-foreground";
+// 美股绿涨红跌。
+const color = (v: number | null | undefined) => signedTone(v, "text-muted-foreground");
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}%`);
 
 const LIVE_KEY = "vr-watchlist-live";

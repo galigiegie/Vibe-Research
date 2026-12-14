@@ -15,6 +15,7 @@ import { HOLDINGS_ORDER_KEY, useRowOrder } from "@/hooks/useRowOrder";
 import { applyOrder, currencyRank, sortRows, visibleOrder, visibleSort, type SortValue } from "@/lib/tableSort";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { hideIf } from "@/lib/privacy";
+import { signedTone } from "@/lib/priceTone";
 import { cn } from "@/lib/utils";
 
 /**
@@ -31,8 +32,8 @@ const STRIP_IDLE_MS = 60_000;
 const WATCH_SHOWN = 10;
 const MARKETS = ["US"] as const;
 
-const tone = (v: number | null | undefined) =>
-  v == null || v === 0 ? "text-muted-foreground" : v > 0 ? "text-danger" : "text-success";
+// 美股绿涨红跌；没有数或正好为零是灰色
+const tone = (v: number | null | undefined) => signedTone(v, "text-muted-foreground");
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
 const money = (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 2 }));
 const signedMoney = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${money(v)}`);

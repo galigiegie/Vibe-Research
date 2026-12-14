@@ -28,12 +28,13 @@ import { xrayContextText } from "@/lib/xrayView";
 import { usePrivacyMode } from "@/hooks/usePrivacyMode";
 import { hideIf, maskPrivateText } from "@/lib/privacy";
 import { currencyLabel } from "@/lib/marketSymbol";
+import { signedTone } from "@/lib/priceTone";
 
 const REFRESH_MS = 30 * 60 * 1000; // 每半小时自动刷新
 const TRADES_SHOWN = 30;
 // 🔴 容 null:行情拉不到时这些是 null,显示「—」而不是 0 —— 0 会看着像"正好不赚不亏"
-const pnlColor = (v: number | null) =>
-  v == null ? "text-muted-foreground/40" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "text-muted-foreground";
+// 美股绿涨红跌。没有行情是更淡的灰，正好不赚不亏是普通次要文字。
+const pnlColor = (v: number | null) => signedTone(v, "text-muted-foreground/40", "text-muted-foreground");
 const fmt = (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 2 }));
 // 单价类（现价/成本/清仓价）最多 4 位小数：ETF/基金常见 3-4 位，截断成 2 位会与市值/盈亏对不上账
 const fmtPx = (v: number | null) => (v == null ? "—" : v.toLocaleString("zh-CN", { maximumFractionDigits: 4 }));

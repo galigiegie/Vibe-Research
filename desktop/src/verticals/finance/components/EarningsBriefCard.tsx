@@ -14,7 +14,7 @@ const BOX = "rounded-lg border border-border/50 px-3 py-2.5";
 
 /**
  * 个股页:财报前瞻与复盘。查到的主体变了就重新取(竞态守卫:慢请求回来时已经换了票就丢掉)。
- * `onData` 把结果交给页面拼「问 Agent」的上下文。数字照抄 calc 的 display,不用红绿(这里不是行情涨跌的颜色位)。
+ * `onData` 把结果交给页面拼「问 Agent」的上下文。数字照抄 calc 的 display,不用红绿(绿涨红跌留给行情,这里不是那个颜色位)。
  */
 export function EarningsBriefCard({ symbol, onData }: { symbol: string; onData: (r: EarningsBriefResult | null) => void }) {
   const [data, setData] = useState<EarningsBriefResult | null>(null);

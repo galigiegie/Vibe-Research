@@ -9,6 +9,7 @@ import {
   bootstrapBase, COST_ROWS, costSummary, equityOption, fixed, monthlyOption, paramLabel, pct, sensitivityOption, SENSITIVITY_METRICS, sharePct, underwaterOption, yearlyOption,
   type BacktestView, type SensitivityMetric,
 } from "@/lib/backtestView";
+import { signedTone } from "@/lib/priceTone";
 
 function Section({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -22,7 +23,8 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   );
 }
 
-const tone = (v: number | null) => (v === null ? "" : v > 0 ? "text-danger" : v < 0 ? "text-success" : "");
+// 美股绿涨红跌；没有数或正好为零不着色
+const tone = (v: number | null) => signedTone(v, "");
 
 export function BacktestCharts({ view }: { view: BacktestView }) {
   const palette = usePalette();
