@@ -13,11 +13,12 @@ import type { LedgerKindDef } from "../plugin.ts";
 
 /**
  * 主体代码的台账规范形:
- * A 股 `600519` / 港股 `00700.HK` / 美股 `AAPL` 或 `BRK.B`。
- * 界面负责把 `hk00700` 等常见写法归一化，台账只收唯一写法。
+ * A 股 `600519` / 港股 `00700.HK` / 美股 `AAPL`、`BRK.B`、`U`，或指数 `^GSPC`。
+ * 界面负责把 `usAAPL`、`^gspc` 等常见写法归一化，台账只收唯一写法。
  */
 const US_SYMBOL_VALUE = "(?:[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?)";
-const SYMBOL_VALUE = `(?:[0-9]{6}|[0-9]{5}\\.HK|${US_SYMBOL_VALUE})`;
+const US_INDEX_VALUE = "(?:\\^[A-Z][A-Z0-9]{0,9})";
+const SYMBOL_VALUE = `(?:[0-9]{6}|[0-9]{5}\\.HK|${US_SYMBOL_VALUE}|${US_INDEX_VALUE})`;
 const SYMBOL = { type: "string", pattern: `^(?:${SYMBOL_VALUE})?$` };
 const REQUIRED_SYMBOL = { type: "string", pattern: `^${SYMBOL_VALUE}$` };
 /**

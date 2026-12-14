@@ -37,6 +37,7 @@ FETCH_COUNT = 20
 US_MKTS = {"105", "106", "107"}
 
 _US_TICKER = re.compile(r"^[A-Z][A-Z0-9]{0,9}(?:[.-][A-Z0-9]{1,4})?$")
+_US_INDEX = re.compile(r"^\^[A-Z][A-Z0-9]{0,9}$")
 
 
 class SearchError(ValueError):
@@ -48,6 +49,9 @@ def normalize_code(text: str) -> Optional[str]:
     raw = text.strip()
     if not raw or re.match(r"^\d", raw) or re.search(r"\.hk$", raw, re.I) or re.match(r"^hk[:.]?\d{1,5}$", raw, re.I):
         return None
+    if raw.startswith("^"):
+        index = raw.upper()
+        return index if _US_INDEX.match(index) else None
     m = re.match(r"^us([A-Z][A-Za-z0-9]{0,9}(?:[.-][A-Za-z0-9]{1,4})?)$", raw) or \
         re.match(r"^us[:.]([a-z][a-z0-9]{0,9}(?:[.-][a-z0-9]{1,4})?)$", raw, re.I)
     ticker = (m.group(1) if m else raw).upper()

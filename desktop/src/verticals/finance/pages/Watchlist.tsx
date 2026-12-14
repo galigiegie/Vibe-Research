@@ -9,7 +9,8 @@ import { loadWatch, saveWatch } from "@/lib/watchlist";
 import { currencyOfSymbol, normalizeMarketSymbol } from "@/lib/marketSymbol";
 import { backend } from "@/lib/backend";
 import {
-  BATCH_SEARCH_MAX, codeFallback, collectPicks, matchTag, offlineItems, parseBatch, planBatch, type BatchItem,
+  BATCH_SEARCH_MAX, chunkList, codeFallback, collectPicks, matchTag, offlineItems, parseBatch, planBatch, unaddedMessage,
+  type BatchItem,
 } from "@/lib/symbolSearch";
 import { useLiveQuotes, isTradingHours } from "@/hooks/useLiveQuotes";
 import { KlineCard } from "@/components/KlineCard";
@@ -123,27 +124,36 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   const add = async () => {
     if (busy) return;
     const plan = planBatch(input);
-    setInput(plan.rest.join(" "));
+    setInput(plan.skipped.map((s) => s.token).join(" "));
     if (!plan.direct.length && !plan.search.length) {
       setNotes([]);
-      setHint(plan.skipped.length ? `跳过 ${plan.skipped.length} 段太长的文字（不像代码也不像名称）` : null);
+      setHint(unaddedMessage(plan.skipped));
       return;
     }
     let items: BatchItem[] = [];
-    let offline = "";
+    const failed: { token: string; reason: string }[] = [];
     if (plan.search.length) {
       const c = new AbortController();
       ctl.current = c;
       setBusy(plan.search.length);
       try {
-        const r = parseBatch(await backend.runTool<unknown>("search", { queries: plan.search }, c.signal));
-        if (c.signal.aborted) return;
-        if (r.ok) items = r.items;
-        else { offline = r.error; items = offlineItems(plan.search, "名称搜索不通"); }
-      } catch (e) {
-        if (c.signal.aborted) return;
-        offline = `名称搜索暂时不通（${e instanceof Error ? e.message : String(e)}）`;
-        items = offlineItems(plan.search, "名称搜索不通");
+        for (const queries of chunkList(plan.search, BATCH_SEARCH_MAX)) {
+          if (c.signal.aborted) return;
+          try {
+            const r = parseBatch(await backend.runTool<unknown>("search", { queries }, c.signal));
+            if (c.signal.aborted) return;
+            if (r.ok) items = items.concat(r.items);
+            else {
+              failed.push(...queries.map((token) => ({ token, reason: r.error })));
+              items = items.concat(offlineItems(queries, "名称搜索不通"));
+            }
+          } catch (e) {
+            if (c.signal.aborted) return;
+            const reason = `名称搜索暂时不通（${e instanceof Error ? e.message : String(e)}）`;
+            failed.push(...queries.map((token) => ({ token, reason })));
+            items = items.concat(offlineItems(queries, "名称搜索不通"));
+          }
+        }
       } finally {
         if (!c.signal.aborted) setBusy(0);
       }
@@ -157,9 +167,8 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
     if (added) parts.push(`已添加 ${added} 只`);
     if (picks.length > added) parts.push(`${picks.length - added} 只已在自选里`);
     if (unsure.length) parts.push(`${unsure.length} 个需要你点选（见下方）`);
-    if (plan.rest.length) parts.push(`一次最多按名称查 ${BATCH_SEARCH_MAX} 个，剩下 ${plan.rest.length} 个留在输入框里，再点一次添加`);
-    if (plan.skipped.length) parts.push(`跳过 ${plan.skipped.length} 段太长的文字`);
-    if (offline) parts.push(`${offline}；能直接认出的代码已加上`);
+    const missed = unaddedMessage([...plan.skipped, ...failed]);
+    if (missed) parts.push(missed);
     setHint(parts.length ? parts.join("；") : "没识别到新的标的");
   };
 
@@ -236,7 +245,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       <GlassCard className="mb-4">
         <label className="mb-1.5 block text-xs text-muted-foreground">
-          批量添加 —— 代码、中文名、拼音首字母都行，目前收美股（逗号 / 空格 / 换行分隔）
+          批量添加 —— 美股代码或公司名，逗号 / 空格 / 换行分隔。大写代码和 ^ 指数直接加入。
         </label>
         <div className="flex gap-2">
           <textarea
@@ -246,7 +255,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void add();
             }}
             rows={2}
-            placeholder={"如：600519 茅台 AAPL 腾讯\n000858, gzmt, 09988.HK"}
+            placeholder={"如：AAPL MSFT BRK.B U ^GSPC\n苹果, 微软"}
             className="flex-1 resize-y rounded-lg border border-border bg-black/20 px-3 py-2 text-sm outline-none focus:border-primary/50"
           />
           <button

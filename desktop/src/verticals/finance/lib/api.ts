@@ -256,36 +256,43 @@ const env = async (endpoint: string, opts: { symbol?: string; args?: Record<stri
 const mul = (v: number | null, k: number): number | null => (v === null ? null : v * k);
 /* ---------- 行情 / 估值 ---------- */
 
+/** 与 orchestrator service.ts 的数组参数上限 MAX_ARG_ARR 一致。超过就整批被拒，自选行情一条都没有。 */
+const QUOTE_BATCH = 50;
+
 async function quoteMap(codes: string[], refresh = false): Promise<Record<string, Quote>> {
   const canonical = [...new Set(codes.map(normalizeMarketSymbol).filter((c): c is string => c !== null))];
   const queries = canonical.map(quoteQueryOfSymbol).filter((c): c is string => c !== null);
   if (!queries.length) return {};
-  const e = await env("tx_quotes_batch", { args: { codes: queries }, refresh });
+  const chunks: string[][] = [];
+  for (let i = 0; i < queries.length; i += QUOTE_BATCH) chunks.push(queries.slice(i, i + QUOTE_BATCH));
+  const envelopes = await Promise.all(chunks.map((chunk) => env("tx_quotes_batch", { args: { codes: chunk }, refresh })));
   const out: Record<string, Quote> = {};
-  for (const r of rows(e)) {
-    const symbol = symbolFromQuoteKey(r.key);
-    const market = symbol ? marketOfSymbol(symbol) : null;
-    const currency = symbol ? currencyOfSymbol(symbol) : null;
-    if (!symbol || !market || !currency) continue;
-    out[symbol] = {
-      fetched_at: r.fields.price?.fetched_at ?? null,
-      name: str(r.fields.security_name),
-      market,
-      currency,
-      price: num(r.fields.price),
-      last_close: num(r.fields.last_close),
-      change_pct: num(r.fields.change_pct),
-      pe_ttm: num(r.fields.pe_ttm),
-      pb: num(r.fields.pb),
-      mcap_yi: num(r.fields.market_cap),
-      turnover_pct: num(r.fields.turnover_rate),
-      limit_up: num(r.fields.limit_up_price),
-      limit_down: num(r.fields.limit_down_price),
-      float_mcap_yi: num(r.fields.float_market_cap),                        // 端点单位：亿元
-      // 这个旧字段只有 A 股页面在用。美 / 港成交额是各自币种，不冒充人民币。
-      amount_yuan: market === "CN" ? mul(num(r.fields.turnover_amount), 1e4) : null,
-      quote_time: str(r.fields.quote_time) || null,
-    };
+  for (const e of envelopes) {
+    for (const r of rows(e)) {
+      const symbol = symbolFromQuoteKey(r.key);
+      const market = symbol ? marketOfSymbol(symbol) : null;
+      const currency = symbol ? currencyOfSymbol(symbol) : null;
+      if (!symbol || !market || !currency) continue;
+      out[symbol] = {
+        fetched_at: r.fields.price?.fetched_at ?? null,
+        name: str(r.fields.security_name),
+        market,
+        currency,
+        price: num(r.fields.price),
+        last_close: num(r.fields.last_close),
+        change_pct: num(r.fields.change_pct),
+        pe_ttm: num(r.fields.pe_ttm),
+        pb: num(r.fields.pb),
+        mcap_yi: num(r.fields.market_cap),
+        turnover_pct: num(r.fields.turnover_rate),
+        limit_up: num(r.fields.limit_up_price),
+        limit_down: num(r.fields.limit_down_price),
+        float_mcap_yi: num(r.fields.float_market_cap),                        // 端点单位：亿元
+        // 这个旧字段只有 A 股页面在用。美 / 港成交额是各自币种，不冒充人民币。
+        amount_yuan: market === "CN" ? mul(num(r.fields.turnover_amount), 1e4) : null,
+        quote_time: str(r.fields.quote_time) || null,
+      };
+    }
   }
   return out;
 }

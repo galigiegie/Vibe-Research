@@ -258,7 +258,12 @@ export async function candidatePool(ctx: ServiceContext, query: Record<string, s
   await pool(chunks, CONCURRENCY, async (chunk) => {
     let env: Env | undefined;
     try {
-      const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes: chunk.map((m) => quoteCodeOf(m.symbol)) }, ...(consistency ? { consistency } : {}), signal });
+      const codes = chunk.flatMap((m) => {
+        const code = quoteCodeOf(m.symbol);
+        return code ? [code] : [];
+      });
+      if (!codes.length) return;
+      const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes }, ...(consistency ? { consistency } : {}), signal });
       env = r.envelope as Env;
       if (env?.status !== "failed") { fetchedAt.push(r.fetched_at); cached ||= r.cached; }
     } catch (e) {

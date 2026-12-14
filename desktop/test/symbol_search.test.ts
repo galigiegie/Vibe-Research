@@ -4,8 +4,8 @@ import test from "node:test";
 
 import { normalizeMarketSymbol } from "../src/verticals/finance/lib/marketSymbol.ts";
 import {
-  BATCH_SEARCH_MAX, codeFallback, collectPicks, directCode, liveMatches, matchTag, offlineItems, parseBatch, parseSearch, planBatch,
-  splitTokens, type BatchItem, type SymbolMatch,
+  BATCH_SEARCH_MAX, TOO_LONG_REASON, chunkList, codeFallback, collectPicks, directCode, liveMatches, matchTag, offlineItems,
+  parseBatch, parseSearch, planBatch, splitTokens, unaddedMessage, type BatchItem, type SymbolMatch,
 } from "../src/verticals/finance/lib/symbolSearch.ts";
 
 const src = (p: string) => readFileSync(new URL(`../src/verticals/finance/${p}`, import.meta.url), "utf8");
@@ -48,13 +48,15 @@ test("splitTokens：分隔符与旧的批量添加一致，并去重", () => {
   assert.deepEqual(splitTokens("   "), []);
 });
 
-test("directCode：数字 / 前后缀 / 带股份类别的直接认；纯字母、中文、北交所老代码要搜", () => {
+test("directCode：大写字母和 ^ 指数直接认；小写、中文、数字号段去搜", () => {
   const cases: [string, string | null][] = [
     ["600519", null], ["00700.HK", null], ["700", null], ["hk700", null], ["920047", null],
-    ["us:aapl", "AAPL"], ["usAAPL", "AAPL"], ["BRK.B", "BRK.B"], ["brk-b", "BRK.B"],
-    ["AAPL", null], ["gzmt", null], ["茅台", null], ["腾讯控股", null],
+    ["us:aapl", "AAPL"], ["usAAPL", "AAPL"], ["BRK.B", "BRK.B"], ["BRK-B", "BRK.B"], ["brk-b", null],
+    ["AAPL", "AAPL"], ["UBER", "UBER"], ["U", "U"], ["HESAY", "HESAY"], ["ABCDEF", "ABCDEF"],
+    ["^SOX", "^SOX"], ["^tnx", "^TNX"], ["^GSPC", "^GSPC"],
+    ["gzmt", null], ["uber", null], ["Uber", null], ["茅台", null], ["腾讯控股", null],
     ["430047", null], ["bj430047", null], ["830799.BJ", null], ["872925", null],
-    ["1234567", null],
+    ["1234567", null], ["ABCDEFG", null],
   ];
   for (const [t, want] of cases) assert.equal(directCode(t), want, t);
 });
@@ -68,17 +70,36 @@ test("代码规范化与 Python 的 normalize_code 同一张表", () => {
   for (const [text, want] of rows) assert.equal(normalizeMarketSymbol(text), want, text);
 });
 
-test("planBatch：代码本地加、其余去搜、超出 30 个退回、太长的跳过", () => {
-  const p = planBatch("600519 茅台 AAPL 600519 sh600519 430047 " + "很".repeat(31));
-  assert.deepEqual(p.direct, ["SH600519"]);
-  assert.deepEqual(p.search, ["600519", "茅台", "AAPL", "430047"]);
-  assert.deepEqual(p.skipped, ["很".repeat(31)]);
-  assert.deepEqual(p.rest, []);
+test("planBatch：大写代码本地加、名称全部去搜、太长的逐条写明原因", () => {
+  const long = "很".repeat(31);
+  const p = planBatch("600519 茅台 AAPL BRK.B ^SOX U sh600519 430047 " + long);
+  assert.deepEqual(p.direct, ["AAPL", "BRK.B", "^SOX", "U", "SH600519"]);
+  assert.deepEqual(p.search, ["600519", "茅台", "430047"]);
+  assert.deepEqual(p.skipped, [{ token: long, reason: TOO_LONG_REASON }]);
+  assert.match(unaddedMessage(p.skipped) ?? "", new RegExp(long));
+  assert.match(unaddedMessage(p.skipped) ?? "", /未添加/);
 
   const many = Array.from({ length: BATCH_SEARCH_MAX + 3 }, (_, i) => `名${i}`);
   const q = planBatch(many.join(","));
-  assert.equal(q.search.length, BATCH_SEARCH_MAX);
-  assert.deepEqual(q.rest, many.slice(BATCH_SEARCH_MAX));
+  assert.deepEqual(q.search, many);
+  assert.deepEqual(q.skipped, []);
+  assert.deepEqual(chunkList(q.search, BATCH_SEARCH_MAX).map((c) => c.length), [BATCH_SEARCH_MAX, 3]);
+});
+
+/** 自选页粘贴漏加的那份清单。空格分隔，100 个不重复。 */
+const OWNER_PASTE = "UBER DASH GILD SNAP GE DIS BAC CSCO CRM NOW AVGO TSM AMAT ARM ^SOX SOXX SOXL SOXS XLV U PLTR ABBV JNJ PFE TMF ^TNX XLU ^TYX HESAY RACE UNH COIN HOOD RIVN TEM ISRG JPM SOFI UPST CAT CRWD HIMS MSTR OXY CRCL ASML IBM ORCL DUOL CRWV CWVX CORD SPOT HD USO CVNA SLV CEG INTU WMT IGV EWJ IVES ADBE SNOW PONY COST VGT SMH KO MO SPCX RKLB UAL DAL JETS ON MCD DRAM SNDK KLAC SKHY GLDM IAUM SYM RBLX ROBO APP HUBS NKE BSX WDC BE VIK MRNA AFRM VST LEN DHI BSP";
+
+test("自选粘贴：这份美股清单全部直接加入，不送去搜索、不留下", () => {
+  const tokens = OWNER_PASTE.split(/\s+/);
+  assert.equal(tokens.length, 100);
+  assert.equal(new Set(tokens).size, tokens.length);
+  const plan = planBatch(OWNER_PASTE);
+  assert.deepEqual(plan.direct, tokens);
+  assert.deepEqual(plan.search, []);
+  assert.deepEqual(plan.skipped, []);
+  assert.ok(plan.direct.includes("U"));
+  assert.deepEqual(plan.direct.filter((c) => c.startsWith("^")), ["^SOX", "^TNX", "^TYX"]);
+  for (const code of plan.direct) assert.equal(normalizeMarketSymbol(code), code, code);
 });
 
 test("collectPicks：选中的并入、交代换号和原样使用、其余待点选", () => {
@@ -97,7 +118,7 @@ test("collectPicks：选中的并入、交代换号和原样使用、其余待�
   assert.deepEqual(r.pending.map((p) => p.query), ["中国平安", "gzmt2"]);
 });
 
-test("按代码加只在一个候选都没搜到时给，避免把拼音当美股代码", () => {
+test("按代码加只在一个候选都没搜到时给，避免把搜到别的结果的词当成代码", () => {
   assert.equal(codeFallback(item("zzzqqq", { code: "ZZZQQQ" })), "ZZZQQQ");
   assert.equal(codeFallback(item("ndsd", { code: "NDSD", matches: [M("300750", "宁德时代", "CN", "创业板")] })), null);
   assert.equal(codeFallback(item("茅台")), null);
@@ -144,9 +165,12 @@ test("输入代码的页面都接上了同一个搜索框", () => {
   assert.match(research, /if \(tabParam === "debate"\) \{[\s\S]*?q\.delete\("tab"\);[\s\S]*?<Navigate replace to=\{`\/debate/, "旧的 ?tab=debate 带着原参数跳到多空辩论页");
   assert.equal((portfolio.match(/<SymbolSearch/g) ?? []).length, 1, "买卖、分红、送转都在「记一笔」一处录");
   assert.match(portfolio, /onPick=\{\(m\) => \{ if \(!form\.name\.trim\(\)\) set\(\{ name: m\.name \}\); \}\}/);
-  assert.match(watch, /runTool<unknown>\("search", \{ queries: plan\.search \}/);
-  assert.match(watch, /offlineItems\(plan\.search/, "搜索不通时退回只认代码，并把其余词交给用户");
-  assert.doesNotMatch(watch, /addCodes/, "旧的「纯字母一律当美股代码」不再用于自选批量添加");
+  assert.match(watch, /chunkList\(plan\.search, BATCH_SEARCH_MAX\)/);
+  assert.match(watch, /runTool<unknown>\("search", \{ queries \}/);
+  assert.match(watch, /offlineItems\(queries/, "搜索不通时退回只认代码，并把其余词交给用户");
+  assert.match(watch, /unaddedMessage\(\[\.\.\.plan\.skipped, \.\.\.failed\]\)/);
+  assert.doesNotMatch(watch, /plan\.rest|一次最多按名称查/);
+  assert.doesNotMatch(watch, /addCodes/);
   const review = src("pages/DailyReview.tsx");
   assert.doesNotMatch(review, /<SymbolSearch|addWatch|loadWatch/, "每日复盘只看市场;自选在首页看盘,不在这里重复一份");
   assert.doesNotMatch(src("lib/watchlist.ts"), /addCodes|parseCodes/);

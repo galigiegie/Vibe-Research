@@ -147,11 +147,16 @@ async function closeDigest(j: JobContext): Promise<JobResult> {
 
 // ---------------------------------------------------------------- 自选变化
 
-/** 台账规范形(600519 / 00700.HK / AAPL)→ 腾讯批量行情入参 */
-export function quoteCodeOf(symbol: string): string {
+/**
+ * 台账规范形(600519 / 00700.HK / AAPL)→ 腾讯批量行情入参。
+ * Yahoo 的 ^ 指数（^SOX、^GSPC）没有 us^… 这种键；返回 null，调用方不放进请求，名单里保留并显示没取到。
+ */
+export function quoteCodeOf(symbol: string): string | null {
   if (/^\d{6}$/.test(symbol)) return symbol;
   const hk = /^(\d{5})\.HK$/.exec(symbol);
-  return hk ? `hk${hk[1]}` : `us${symbol}`;
+  if (hk) return `hk${hk[1]}`;
+  if (symbol.startsWith("^")) return null;
+  return `us${symbol}`;
 }
 
 /** 腾讯 record_key → 台账规范形 */
@@ -170,7 +175,19 @@ export function symbolOfQuoteKey(key: string): string {
  */
 interface WatchState { since?: string; seen?: Record<string, string[]>; behind?: Record<string, string> }
 /** 一次行情请求最多带几个代码:与 service.ts 的数组参数上限(MAX_ARG_ARR)一致,超了整批在取数前被拒 */
-const QUOTE_BATCH = 50;
+export const QUOTE_BATCH = 50;
+
+/** 换成腾讯入参并按 QUOTE_BATCH 切开。^ 指数不进任何一批。 */
+export function quoteBatches(symbols: readonly string[]): string[][] {
+  const codes: string[] = [];
+  for (const symbol of symbols) {
+    const code = quoteCodeOf(symbol);
+    if (code) codes.push(code);
+  }
+  const out: string[][] = [];
+  for (let i = 0; i < codes.length; i += QUOTE_BATCH) out.push(codes.slice(i, i + QUOTE_BATCH));
+  return out;
+}
 interface Announcement { symbol: string; key: string; title: string; date: string }
 
 const ANN_SYMBOLS_MAX = 30;
@@ -242,13 +259,14 @@ async function watchChanges(j: JobContext): Promise<JobResult> {
 
   const prev = (j.state && typeof j.state === "object" ? j.state : {}) as WatchState;
   // 行情每 50 只一批(审计第三轮 B5):一次传 51 只会被参数校验整批拒掉,所有自选都显示「没取到行情」。
-  // 一批失败不影响别的批;失败的那几只照常列进「没取到行情」
-  const batches: (typeof watch)[] = [];
-  for (let i = 0; i < watch.length; i += QUOTE_BATCH) batches.push(watch.slice(i, i + QUOTE_BATCH));
-  const quoteEnvs = await pool(batches, 2, (b) => fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", args: { codes: b.map((w) => quoteCodeOf(w.symbol)) }, consistency: { mode: "fresh" }, signal: j.signal })
-    .then((r) => r.envelope as Env).catch(() => undefined));
+  // 一批失败不影响别的批;失败的那几只照常列进「没取到行情」。^ 指数不进请求,同样列进没取到。
+  const batches = quoteBatches(watch.map((w) => w.symbol));
+  const quoteEnvs = batches.length
+    ? await pool(batches, 2, (codes) => fetchEndpoint(j.ctx, { endpoint: "tx_quotes_batch", args: { codes }, consistency: { mode: "fresh" }, signal: j.signal })
+      .then((r) => r.envelope as Env).catch(() => undefined))
+    : [];
   const quoteOk = quoteEnvs.filter((e): e is Env => !!e && e.status !== "failed");
-  const quotes = quoteOk.length ? { evidence: quoteOk.flatMap((e) => evs(e)) } : undefined;
+  const quotes = quoteOk.length ? { evidence: quoteOk.flatMap((e) => evs(e)) } : batches.length ? undefined : { evidence: [] };
   const quoteBatchFailed = quoteEnvs.length - quoteOk.length;
 
   if (!quotes) throw new Error("行情没取到");

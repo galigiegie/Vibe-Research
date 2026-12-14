@@ -19,7 +19,7 @@ import type { LedgerRecord } from "../ledger.ts";
 import { fetchEndpoint, ledgerList, ledgerSnapshot, type ServiceContext } from "../service.ts";
 import { quoteNames } from "./events.ts";
 import { heldFromLedger } from "./holdings.ts";
-import { SCHEDULE_TZ, pool, quoteCodeOf } from "./schedule.ts";
+import { SCHEDULE_TZ, quoteBatches } from "./schedule.ts";
 
 export type CriterionType = "decision_point" | "falsifier";
 export type CriterionStatus = "pending" | "met" | "broken" | "dropped";
@@ -211,11 +211,13 @@ function namesFrom(ctx: ServiceContext): Map<string, string> {
 async function fillNames(ctx: ServiceContext, names: Map<string, string>, symbols: string[], consistency: Consistency, signal: AbortSignal): Promise<void> {
   const missing = [...new Set(symbols.filter((s) => s && !names.has(s)))];
   if (!missing.length) return;
-  try {
-    const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes: missing.map(quoteCodeOf) }, consistency, signal });
-    for (const [s, n] of quoteNames(r.envelope)) if (missing.includes(s)) names.set(s, n);
-  } catch (e) {
-    if (signal.aborted) throw e;
+  for (const codes of quoteBatches(missing)) {
+    try {
+      const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes }, consistency, signal });
+      for (const [s, n] of quoteNames(r.envelope)) if (missing.includes(s)) names.set(s, n);
+    } catch (e) {
+      if (signal.aborted) throw e;
+    }
   }
 }
 

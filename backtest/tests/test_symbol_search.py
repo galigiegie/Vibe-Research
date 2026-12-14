@@ -155,14 +155,17 @@ def test_resolve_explicit_codes_survive_empty_search(fake):
     assert S.resolve("hk700", [])["pick"] is None
     assert S.resolve("600519", [])["pick"] is None
     letters = S.resolve("zzzqqq", [])
-    assert letters["pick"] is None and letters["reason"] == "没找到", "纯字母搜不到不能自动当美股代码（可能是拼错的拼音）"
+    assert letters["pick"] is None and letters["reason"] == "没找到", "小写字母搜不到不能自动当美股代码"
     assert S.resolve("茅台啊", [])["pick"] is None
+    index = S.resolve("^SOX", [])
+    assert index["pick"]["symbol"] == "^SOX" and index["pick"]["market"] == "US"
 
 
 # 和前端 lib/marketSymbol.ts 的 normalizeMarketSymbol 同一张表（desktop/test/symbol_search.test.ts 直接读这张表，改格式要两边一起看）
 NORMALIZE = [
     ("600519", None), ("600519.SZ", None), ("700", None), ("hk700", None), ("HK:00700", None), ("00700.hk", None),
     ("AAPL", "AAPL"), ("usAAPL", "AAPL"), ("US:aapl", "AAPL"), ("brk.b", "BRK.B"), ("USB", "USB"),
+    ("U", "U"), ("^SOX", "^SOX"), ("^gspc", "^GSPC"), ("^TNX", "^TNX"), ("^", None), ("^1", None),
     ("gzmt", "GZMT"), ("茅台", None), ("", None), ("600519x", None), ("1234567", None),
 ]
 

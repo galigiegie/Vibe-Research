@@ -436,17 +436,22 @@ test("🔴 持仓成本允许为负 —— 分红 / 送转吃够了之后是真�
 
 test("自选与持仓同时接受 A 股 / 港股 / 美股的规范代码", () => {
   const root = tmpRoot();
-  for (const [i, symbol] of ["600519", "00700.HK", "AAPL", "BRK.B", "USB"].entries()) {
+  for (const [i, symbol] of ["600519", "00700.HK", "AAPL", "BRK.B", "USB", "U", "^SOX", "^GSPC", "^TNX", "^TYX"].entries()) {
     const pos = upsertRecord(root, "position", { symbol, shares: i + 1, cost: 10 });
     const watch = upsertRecord(root, "watch", { symbol });
     assert.equal(pos.symbol, symbol);
     assert.equal(watch.symbol, symbol);
   }
   for (const bad of [
-    "hk00700", "700.HK", "aapl", "600519.SH", "../AAPL", "AAPL/../../x",
+    "hk00700", "700.HK", "aapl", "600519.SH", "../AAPL", "AAPL/../../x", "^", "^sox", "^1",
   ]) {
     assert.throws(() => upsertRecord(root, "watch", { symbol: bad }), /symbol/, `非规范形应拒绝:${bad}`);
   }
+  const many = ["U", "^SOX", ...Array.from({ length: 148 }, (_, i) => `W${String(i).padStart(3, "0")}`)];
+  for (const symbol of many) upsertRecord(root, "watch", { symbol });
+  const stored = listRecords(root, "watch").map((r) => r.symbol);
+  for (const symbol of many) assert.ok(stored.includes(symbol), symbol);
+  assert.ok(stored.length >= 150);
   fs.rmSync(root, { recursive: true, force: true });
 });
 

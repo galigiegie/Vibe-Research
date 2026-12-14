@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import "../src/finance/register_tasks.ts";
 import { currentSchedule, validateSchedule } from "../src/notify.ts";
-import { FINANCE_SCHEDULE, closeDigestMessage, gateFromCalendar, quoteCodeOf, symbolOfQuoteKey, watchMessage } from "../src/finance/schedule.ts";
+import { FINANCE_SCHEDULE, closeDigestMessage, gateFromCalendar, quoteBatches, quoteCodeOf, symbolOfQuoteKey, watchMessage } from "../src/finance/schedule.ts";
 import type { PageResult } from "../src/service.ts";
 
 const cal = (day: string, isToday: boolean, period = day) => ({
@@ -122,8 +122,12 @@ test("收盘摘要:东财不通、板块资金流换新浪时,用新浪净额并
 });
 
 test("代码换算:台账规范形 ↔ 腾讯批量行情", () => {
-  assert.deepEqual(["600519", "00700.HK", "AAPL", "BRK.B"].map(quoteCodeOf), ["600519", "hk00700", "usAAPL", "usBRK.B"]);
-  assert.deepEqual(["sh600519", "600519", "hk00700", "hk700", "usAAPL", "usBRK.B"].map(symbolOfQuoteKey), ["600519", "600519", "00700.HK", "00700.HK", "AAPL", "BRK.B"]);
+  assert.deepEqual(["600519", "00700.HK", "AAPL", "BRK.B", "U", "^SOX"].map(quoteCodeOf), ["600519", "hk00700", "usAAPL", "usBRK.B", "usU", null]);
+  assert.deepEqual(["sh600519", "600519", "hk00700", "hk700", "usAAPL", "usBRK.B", "us^SOX"].map(symbolOfQuoteKey), ["600519", "600519", "00700.HK", "00700.HK", "AAPL", "BRK.B", "^SOX"]);
+  const symbols = [...Array.from({ length: 60 }, (_, i) => `S${i}`), "^SOX", "^TNX"];
+  const batches = quoteBatches(symbols);
+  assert.deepEqual(batches.map((b) => b.length), [50, 10]);
+  assert.ok(batches.every((b) => b.every((c) => c.startsWith("us") && !c.includes("^"))));
 });
 
 test("自选变化:按幅度排序,港美股标出不同的行情日,新公告与没取到的分开写", () => {
