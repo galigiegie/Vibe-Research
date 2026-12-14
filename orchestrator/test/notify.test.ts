@@ -5,11 +5,15 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
-  checkWebhookUrl, dingtalkSign, feishuSign, inQuietHours, localClock, maskWebhookUrl, messageText, notifyAction, notifyOverview,
-  scrubSecrets, tick, uiBase, validateSchedule, type GateResult, type JobContext, type JobResult, type ScheduleDef,
+  checkChatId, checkTelegramToken, inQuietHours, localClock, maskBotToken, messageText, migrateRetiredWebhooks, notifyAction, notifyOverview,
+  scrubSecrets, telegramMethodUrl, tick, uiBase, validateSchedule, type GateResult, type JobContext, type JobResult, type ScheduleDef,
 } from "../src/notify.ts";
 import { ServiceError, type ServiceContext } from "../src/service.ts";
 
+const TOKEN = "123456789:AAHabcdefghijklmnopqrstuvwxyz0123456789";
+const TOKEN_B = "987654321:BBHabcdefghijklmnopqrstuvwxyz0123456789";
+const CHAT = "-1001234567890";
+const CHAT_B = "424242";
 const FEISHU = "https://open.feishu.cn/open-apis/bot/v2/hook/0123abcd-4567-89ef-0123-456789abcdef";
 const WECOM = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=693a91f6-7xxx-4bc4-97a0-0ec2sifa5aaa";
 const DING = "https://oapi.dingtalk.com/robot/send?access_token=abcdef0123456789abcdef";
@@ -56,50 +60,55 @@ test("静默时段:同日区间与跨午夜区间", () => {
   assert.equal(inQuietHours({ ...q, enabled: false }, "23:00"), false);
 });
 
-test("签名与官方文档的参考实现一致(Python hmac 独立算出的值)", () => {
-  // 飞书:hmac.new(f"{ts}\n{secret}".encode(), digestmod=sha256) —— 拼出来的串是密钥、消息为空
-  assert.equal(feishuSign("SECtestsecret123", 1599360473), "J9McLHdI2Ik/t6sn5GWBWiFoU7xWQA6wzeN5ShiXCSw=");
-  // 钉钉:hmac.new(secret, f"{ts}\n{secret}", sha256) → base64 → quote_plus;ts 是毫秒
-  assert.equal(dingtalkSign("SECtestsecret123", 1599360473000), "qGd%2Fu1gXDnWhzwD5Xgq0Qom2s8yAA3zjASeEGxMF3nk%3D");
+test("Telegram token 与 chat id 只接受规定格式,出站地址只打 api.telegram.org", () => {
+  assert.equal(checkTelegramToken(`  ${TOKEN}  `), TOKEN);
+  for (const bad of ["", "123:short", "abc:" + "A".repeat(30), `${TOKEN}/sendMessage`, `https://evil.example/bot${TOKEN}`, `${TOKEN.slice(0, 20)}\n${TOKEN.slice(20)}`]) {
+    assert.equal(checkTelegramToken(bad), null, JSON.stringify(bad));
+  }
+  assert.equal(checkChatId(` ${CHAT} `), CHAT);
+  assert.equal(checkChatId(CHAT_B), CHAT_B);
+  assert.equal(checkChatId("@research_channel"), "@research_channel");
+  for (const bad of ["", "0", "-0", "1.5", "https://evil.example", "@ab", "not a chat", CHAT + " " + CHAT]) {
+    assert.equal(checkChatId(bad), null, bad);
+  }
+  const send = telegramMethodUrl(TOKEN, "sendMessage");
+  const updates = telegramMethodUrl(TOKEN, "getUpdates");
+  assert.equal(send, `https://api.telegram.org/bot${TOKEN}/sendMessage`);
+  assert.equal(new URL(updates).hostname, "api.telegram.org");
+  assert.equal(new URL(send).pathname, `/bot${TOKEN}/sendMessage`);
+  assert.throws(() => telegramMethodUrl("123:short", "sendMessage"));
 });
 
-test("机器人地址只认三家官方域名和路径", () => {
-  assert.equal(checkWebhookUrl("feishu", FEISHU), FEISHU);
-  assert.equal(checkWebhookUrl("wecom", WECOM), WECOM);
-  assert.equal(checkWebhookUrl("dingtalk", DING), DING);
-  for (const [kind, url] of [
-    ["feishu", FEISHU.replace("https:", "http:")],
-    ["feishu", FEISHU.replace("open.feishu.cn", "open.feishu.cn.evil.example")],
-    ["feishu", FEISHU.replace("open.feishu.cn", "user:pw@open.feishu.cn")],
-    ["feishu", FEISHU.replace("open.feishu.cn", "open.feishu.cn:8443")],
-    ["feishu", FEISHU + "?next=http://169.254.169.254/"],
-    ["feishu", "https://open.feishu.cn/open-apis/other/v2/hook/0123abcd-4567"],
-    ["wecom", "https://qyapi.weixin.qq.com/cgi-bin/webhook/send"],
-    ["wecom", FEISHU],
-    ["dingtalk", "https://oapi.dingtalk.com/robot/send?access_token="],
-    ["dingtalk", "https://127.0.0.1/robot/send?access_token=abcdef0123456789"],
-  ] as const) assert.equal(checkWebhookUrl(kind, url), null, url);
+test("打码与去密:错误文字里不留 token 和请求地址", () => {
+  assert.equal(maskBotToken(TOKEN), "123456789:…6789");
+  const url = `https://api.telegram.org/bot${TOKEN}/sendMessage`;
+  const out = scrubSecrets(`fetch failed ${url} token ${TOKEN}`, { token: TOKEN, url });
+  assert.doesNotMatch(out, /AAHabcdefghijklmnopqrstuvwxyz0123456789|api\.telegram\.org\/bot/);
 });
 
-test("打码与去密:错误文字里不留地址、key、签名密钥", () => {
-  assert.equal(maskWebhookUrl(WECOM), "qyapi.weixin.qq.com/…5aaa");
-  const hook = { url: WECOM, secret: "SECsupersecret999" };
-  const out = scrubSecrets(`fetch failed ${WECOM} key=693a91f6-7xxx-4bc4-97a0-0ec2sifa5aaa sign with SECsupersecret999`, hook);
-  assert.doesNotMatch(out, /693a91f6|SECsupersecret|qyapi/);
-});
-
-test("推送正文:标题 + 事实行 + 本机链接,超长按字节截断", () => {
-  const t = messageText({ title: "收盘摘要", lines: ["a", "b"], link: "/daily-review" }, "http://127.0.0.1:5930");
-  assert.equal(t, "【收盘摘要】\na\nb\n在本机打开:http://127.0.0.1:5930/daily-review");
+test("推送正文:标题 + 事实行 + 本机链接,超长按字符截断且不切开代理项", () => {
+  const t = messageText({ title: "摘要", lines: ["a", "b"], link: "/daily-review" }, "http://127.0.0.1:5930");
+  assert.equal(t, "【摘要】\na\nb\n在本机打开:http://127.0.0.1:5930/daily-review");
   assert.equal(messageText({ title: "t", lines: [], link: "/x" }, "https://vr.example.app"), "【t】\n\n打开:https://vr.example.app/x", "远程模式的对外地址不写「在本机」");
   assert.equal(uiBase({ VRA_PUSH_LINK_BASE: "https://vr.example.app/" }), "https://vr.example.app");
   assert.equal(uiBase({}), "http://127.0.0.1:5930");
   assert.equal(uiBase({ VRA_UI_PORT: "5931" }), "http://127.0.0.1:5931", "默认端口被占时启动器换了端口,推送链接跟着换");
   assert.equal(uiBase({ VRA_UI_PORT: "abc" }), "http://127.0.0.1:5930");
   assert.equal(uiBase({ VRA_UI_PORT: "5931", VRA_PUSH_LINK_BASE: "https://a.example/" }), "https://a.example", "远程模式仍用对外地址");
-  const long = messageText({ title: "长", lines: ["汉".repeat(3000)] }, "http://x");
-  assert.ok(Buffer.byteLength(long, "utf8") <= 2000);
+  const long = messageText({ title: "长", lines: ["汉".repeat(5000)] }, "http://x");
+  assert.ok(long.length <= 4096);
   assert.match(long, /完整内容见收件箱/);
+  const emoji = messageText({ title: "e", lines: ["😀".repeat(5000)] }, "http://x");
+  assert.ok(emoji.length <= 4096);
+  for (let i = 0; i < emoji.length; i++) {
+    const c = emoji.charCodeAt(i);
+    if (c >= 0xD800 && c <= 0xDBFF) {
+      const n = emoji.charCodeAt(++i);
+      assert.ok(n >= 0xDC00 && n <= 0xDFFF, "截断不能把 emoji 从中间切开");
+    } else {
+      assert.ok(c < 0xDC00 || c > 0xDFFF);
+    }
+  }
 });
 
 test("注册校验:id / 时刻 / 时区", () => {
@@ -197,7 +206,7 @@ test("任务返回的消息格式不对按失败处理,不往收件箱写半截�
   } finally { clean(ctx); }
 });
 
-function fakeFetch(calls: { url: string; body: Record<string, unknown> }[], reply: (url: string) => { status: number; body: unknown } = () => ({ status: 200, body: { code: 0, errcode: 0 } })) {
+function fakeFetch(calls: { url: string; body: Record<string, unknown> }[], reply: (url: string) => { status: number; body: unknown } = () => ({ status: 200, body: { ok: true, result: {} } })) {
   return (async (url: string | URL, init?: RequestInit) => {
     calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
     const r = reply(String(url));
@@ -205,54 +214,79 @@ function fakeFetch(calls: { url: string; body: Record<string, unknown> }[], repl
   }) as typeof fetch;
 }
 
-test("设置文件仅当前用户可读;接口只回显打码地址,不回显签名密钥", async () => {
+test("设置文件仅当前用户可读;接口只回显打码 token,不回显密钥", async () => {
   const ctx = tmpCtx();
   try {
     const h = harness();
-    const ov = await notifyAction(ctx, "webhooks/add", { kind: "feishu", url: FEISHU, secret: "SECsupersecret999", label: "研究群" }, { def: h.def }) as ReturnType<typeof notifyOverview>;
+    const ov = await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT, label: "研究群" }, { def: h.def }) as ReturnType<typeof notifyOverview>;
     const text = JSON.stringify(ov);
-    assert.doesNotMatch(text, /0123abcd-4567|SECsupersecret/);
-    assert.equal(ov.settings.webhooks[0]!.signed, true);
+    assert.doesNotMatch(text, /AAHabcdefghijklmnopqrstuvwxyz0123456789/);
+    assert.equal(ov.settings.webhooks[0]!.token, "123456789:…6789");
+    assert.equal(ov.settings.webhooks[0]!.chat_id, CHAT);
     if (process.platform !== "win32") assert.equal(fs.statSync(path.join(ctx.dataRoot, "notify", "settings.json")).mode & 0o777, 0o600);
-    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "feishu", url: "https://example.com/hook" }, { def: h.def }), (e: unknown) => e instanceof ServiceError && e.code === "bad_request");
-    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "feishu", url: FEISHU }, { def: h.def }), /已经加过/);
+    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "telegram", token: "not-a-token", chat_id: CHAT }, { def: h.def }), (e: unknown) => e instanceof ServiceError && e.code === "bad_request");
+    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "feishu", token: TOKEN, chat_id: CHAT_B }, { def: h.def }), /只支持 Telegram/);
+    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT }, { def: h.def }), /已经加过/);
+    const second = await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT_B }, { def: h.def }) as ReturnType<typeof notifyOverview>;
+    assert.equal(second.settings.webhooks.length, 2, "同一个机器人可以推到不同 chat");
     await assert.rejects(notifyAction(ctx, "settings", { quiet: { from: "7:00" } }, { def: h.def }), /HH:MM/);
     await assert.rejects(notifyAction(ctx, "settings", { jobs: { nope: { enabled: false } } }, { def: h.def }), /没有这个任务/);
     await assert.rejects(notifyAction(ctx, "settings", { extra: 1 }, { def: h.def }), /不认识的字段/);
   } finally { clean(ctx); }
 });
 
-test("发送测试:飞书带秒级时间戳与签名;钉钉签名拼在地址上;失败原因去掉地址", async () => {
+test("发送测试:POST sendMessage,ok:false 带上 description,失败原因去掉 token", async () => {
   const ctx = tmpCtx();
   try {
     const h = harness();
-    await notifyAction(ctx, "webhooks/add", { kind: "feishu", url: FEISHU, secret: "SECsupersecret999" }, { def: h.def });
-    await notifyAction(ctx, "webhooks/add", { kind: "dingtalk", url: DING, secret: "SECdingsecret0001" }, { def: h.def });
+    await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT, label: "研究群" }, { def: h.def });
+    await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN_B, chat_id: "@research_channel" }, { def: h.def });
     const hooks = notifyOverview(ctx, { def: h.def }).settings.webhooks;
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     const deps = { fetch: fakeFetch(calls), sleep: async () => undefined };
-    assert.deepEqual(await notifyAction(ctx, "test", { channel: hooks[0]!.id }, { def: h.def, deps }), { channel: "飞书", ok: true });
-    const fs1 = calls[0]!;
-    assert.equal(fs1.url, FEISHU);
-    assert.match(String(fs1.body.timestamp), /^\d{10}$/);
-    assert.equal(fs1.body.sign, feishuSign("SECsupersecret999", Number(fs1.body.timestamp)));
-    assert.equal(fs1.body.msg_type, "text");
+    assert.deepEqual(await notifyAction(ctx, "test", { channel: hooks[0]!.id }, { def: h.def, deps }), { channel: "研究群", ok: true });
+    const sent = calls[0]!;
+    assert.equal(sent.url, `https://api.telegram.org/bot${TOKEN}/sendMessage`);
+    assert.equal(new URL(sent.url).hostname, "api.telegram.org");
+    assert.equal(sent.body.chat_id, CHAT);
+    assert.equal(sent.body.disable_web_page_preview, true);
+    assert.equal("parse_mode" in sent.body, false);
+    assert.match(String(sent.body.text), /测试消息/);
     await notifyAction(ctx, "test", { channel: hooks[1]!.id }, { def: h.def, deps });
-    const u = new URL(calls[1]!.url);
-    assert.equal(u.searchParams.get("access_token"), "abcdef0123456789abcdef");
-    assert.match(u.searchParams.get("timestamp")!, /^\d{13}$/);
-    assert.equal(encodeURIComponent(u.searchParams.get("sign")!), dingtalkSign("SECdingsecret0001", Number(u.searchParams.get("timestamp"))));
-    // 平台回错误码:不重试,原因里没有地址和密钥
+    assert.equal(calls[1]!.url, `https://api.telegram.org/bot${TOKEN_B}/sendMessage`);
+    assert.equal(calls[1]!.body.chat_id, "@research_channel");
     const bad = await notifyAction(ctx, "test", { channel: hooks[0]!.id }, {
-      def: h.def, deps: { fetch: fakeFetch(calls, () => ({ status: 200, body: { code: 19021, msg: `sign match fail ${FEISHU}` } })), sleep: async () => undefined },
+      def: h.def, deps: { fetch: fakeFetch(calls, () => ({ status: 400, body: { ok: false, description: `Bad Request: chat not found ${TOKEN}` } })), sleep: async () => undefined },
     }) as { ok: boolean; error: string };
     assert.equal(bad.ok, false);
-    assert.match(bad.error, /19021/);
-    assert.doesNotMatch(bad.error, /0123abcd|feishu\.cn/);
-    // 网络错误 / 5xx 重试 3 次
+    assert.match(bad.error, /chat not found/);
+    assert.doesNotMatch(bad.error, /AAHabcdefghijklmnopqrstuvwxyz0123456789|api\.telegram\.org\/bot/);
     const before = calls.length;
     await notifyAction(ctx, "test", { channel: hooks[0]!.id }, { def: h.def, deps: { fetch: fakeFetch(calls, () => ({ status: 502, body: {} })), sleep: async () => undefined } });
     assert.equal(calls.length - before, 3);
+  } finally { clean(ctx); }
+});
+
+test("读取最近 chat id:只回会话,不回消息正文,失败原因去掉 token", async () => {
+  const ctx = tmpCtx();
+  try {
+    const h = harness();
+    const calls: { url: string; body: Record<string, unknown> }[] = [];
+    const deps = { fetch: fakeFetch(calls, () => ({ status: 200, body: { ok: true, result: [
+      { update_id: 1, message: { text: "secret hello", chat: { id: 424242, type: "private", first_name: "Ada" } } },
+      { update_id: 2, message: { text: "again", chat: { id: 424242, type: "private", first_name: "Ada" } } },
+      { update_id: 3, channel_post: { text: "post", chat: { id: -100999, type: "channel", title: "新闻", username: "news" } } },
+    ] } })), sleep: async () => undefined };
+    const r = await notifyAction(ctx, "telegram/chats", { token: TOKEN }, { def: h.def, deps }) as { chats: { id: string; type: string; title: string }[] };
+    assert.equal(calls[0]!.url, `https://api.telegram.org/bot${TOKEN}/getUpdates`);
+    assert.deepEqual(r.chats, [
+      { id: "424242", type: "private", title: "Ada" },
+      { id: "-100999", type: "channel", title: "新闻 @news" },
+    ]);
+    assert.doesNotMatch(JSON.stringify(r), /secret hello|AAHabcdefghijklmnopqrstuvwxyz0123456789/);
+    await assert.rejects(notifyAction(ctx, "telegram/chats", { token: TOKEN }, {
+      def: h.def, deps: { fetch: fakeFetch(calls, () => ({ status: 401, body: { ok: false, description: `Unauthorized ${TOKEN}` } })), sleep: async () => undefined },
+    }), (e: unknown) => e instanceof ServiceError && /Unauthorized/.test(e.message) && !/AAHabcdefghijklmnopqrstuvwxyz0123456789/.test(e.message));
   } finally { clean(ctx); }
 });
 
@@ -261,7 +295,7 @@ test("推送过滤:静默时段只进收件箱;24 小时内同一条不重复推
   try {
     const h = harness();
     h.setRun(async () => ({ messages: [{ title: "同一条", lines: ["x"], dedupeKey: "same" }] }));
-    await notifyAction(ctx, "webhooks/add", { kind: "wecom", url: WECOM }, { def: h.def });
+    await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT }, { def: h.def });
     await notifyAction(ctx, "settings", { quiet: { enabled: true, from: "15:00", to: "16:00" }, cooldown_min: 0 }, { def: h.def });
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     const deps = { fetch: fakeFetch(calls), sleep: async () => undefined };
@@ -272,7 +306,9 @@ test("推送过滤:静默时段只进收件箱;24 小时内同一条不重复推
     await notifyAction(ctx, "settings", { quiet: { enabled: false } }, { def: h.def });
     await tick(ctx, { now: sh("2026-10-09T16:30"), def: h.def, deps });
     assert.equal(calls.length, 1);
-    assert.equal((calls[0]!.body.text as { content: string }).content, "【同一条】\nx");
+    assert.equal(calls[0]!.body.text, "【同一条】\nx");
+    assert.equal(calls[0]!.body.chat_id, CHAT);
+    assert.equal(calls[0]!.body.disable_web_page_preview, true);
     await tick(ctx, { now: sh("2026-10-10T16:00"), def: h.def, deps });
     assert.equal(calls.length, 1, "不到 24 小时,同一条不再推");
     assert.match(jobState(ctx, h).note, /24 小时内推过/);
@@ -298,7 +334,7 @@ test("手动运行照推,但不记推送时间、不改任务进度:当天定时
   try {
     const h = harness();
     h.setRun(async (j) => ({ messages: [{ title: `摘要 ${j.day}`, lines: ["x"], dedupeKey: `d:${j.day}` }], state: { seen: ((j.state as { seen?: number } | undefined)?.seen ?? 0) + 1 } }));
-    await notifyAction(ctx, "webhooks/add", { kind: "wecom", url: WECOM }, { def: h.def });
+    await notifyAction(ctx, "webhooks/add", { kind: "telegram", token: TOKEN, chat_id: CHAT }, { def: h.def });
     const calls: { url: string; body: Record<string, unknown> }[] = [];
     const deps = { fetch: fakeFetch(calls), sleep: async () => undefined };
     await notifyAction(ctx, "jobs/run", { id: "digest" }, { def: h.def, deps, now: sh("2026-10-08T10:00") });
@@ -311,19 +347,11 @@ test("手动运行照推,但不记推送时间、不改任务进度:当天定时
   } finally { clean(ctx); }
 });
 
-test("企业微信不收签名密钥;记着「运行中」却没在跑的任务显示为没正常结束", async () => {
+test("记着「运行中」却没在跑的任务显示为没正常结束", async () => {
   const ctx = tmpCtx();
   try {
     const h = harness();
-    await assert.rejects(notifyAction(ctx, "webhooks/add", { kind: "wecom", url: WECOM, secret: "SECsupersecret999" }, { def: h.def }), /没有签名密钥/);
-    await notifyAction(ctx, "webhooks/add", { kind: "wecom", url: WECOM, secret: "" }, { def: h.def });
-    assert.equal(notifyOverview(ctx, { def: h.def }).settings.webhooks[0]!.signed, false);
-    // 老版本存下的企业微信密钥:页面也不能显示成「已签名」
-    const sp = path.join(ctx.dataRoot, "notify", "settings.json");
-    const saved = JSON.parse(fs.readFileSync(sp, "utf8")) as { webhooks: Record<string, unknown>[] };
-    saved.webhooks[0]!.secret = "SEColdsecret0001";
-    fs.writeFileSync(sp, JSON.stringify(saved));
-    assert.equal(notifyOverview(ctx, { def: h.def }).settings.webhooks[0]!.signed, false);
+    fs.mkdirSync(path.join(ctx.dataRoot, "notify"), { recursive: true });
     fs.writeFileSync(path.join(ctx.dataRoot, "notify", "state.json"), JSON.stringify({ version: 1, jobs: { digest: { status: "running", note: "正在运行" } }, sent: {}, pushed: {} }));
     const j = jobState(ctx, h);
     assert.deepEqual([j.status, j.running], ["failed", false]);
@@ -458,9 +486,10 @@ test("🔴 JSON 能解析、里面某一条坏了:同样报损坏,改开关 / �
     const settings = path.join(dir, "settings.json");
     const isCorrupt = (e: unknown) => e instanceof ServiceError && e.code === "notify_file_corrupt";
     for (const body of [
-      { version: 1, webhooks: [{ id: "a", kind: "feishu?", url: FEISHU }] },          // kind 坏了,地址还在
-      { version: 1, webhooks: [{ id: "a", kind: "feishu" }] },                         // 缺地址
-      { version: 1, webhooks: [{ id: "a", kind: "feishu", url: "https://evil.example/hook" }] },
+      { version: 1, webhooks: [{ id: "a", kind: "feishu?", url: FEISHU }] },          // 不认识的 kind,地址还在,不能当旧渠道丢掉
+      { version: 1, webhooks: [{ id: "a", kind: "telegram" }] },                       // 缺 token
+      { version: 1, webhooks: [{ id: "a", kind: "telegram", token: "bad", chat_id: "1" }] },
+      { version: 1, webhooks: [{ id: "a", kind: "feishu", url: FEISHU }, { id: "b", kind: "telegram", token: TOKEN, chat_id: "nope" }] },
       { version: 1, webhooks: "oops" },
     ]) {
       const text = JSON.stringify(body);
@@ -479,6 +508,52 @@ test("🔴 JSON 能解析、里面某一条坏了:同样报损坏,改开关 / �
     fs.writeFileSync(inboxFile, text);
     await assert.rejects(notifyAction(ctx, "inbox/read", { all: true }, { def: null }), isCorrupt);
     assert.equal(fs.readFileSync(inboxFile, "utf8"), text);
+  } finally { clean(ctx); }
+});
+
+test("旧的飞书 / 企业微信 / 钉钉条目丢掉,不把设置判成损坏,其余原样保留", async () => {
+  const ctx = tmpCtx();
+  try {
+    const dir = path.join(ctx.dataRoot, "notify");
+    fs.mkdirSync(dir);
+    const settings = path.join(dir, "settings.json");
+    const body = {
+      version: 1, system: true, quiet: { enabled: true, from: "21:00", to: "07:30" }, cooldown_min: 15,
+      jobs: { digest: { enabled: false, at: "17:00" } },
+      webhooks: [
+        { id: "old1", kind: "feishu", url: FEISHU, secret: "SECfeishusecret99", label: "旧一", enabled: true },
+        { id: "old2", kind: "wecom", url: WECOM, label: "旧二" },
+        { id: "old3", kind: "dingtalk", url: DING, secret: "SECdingsecret0001" },
+        { id: "tg1", kind: "telegram", token: TOKEN, chat_id: CHAT, label: "电报", enabled: false },
+      ],
+    };
+    fs.writeFileSync(settings, JSON.stringify(body));
+    const def = harness().def;
+    const before = notifyOverview(ctx, { def });
+    assert.equal(before.settings.system, true);
+    assert.deepEqual(before.settings.quiet, { enabled: true, from: "21:00", to: "07:30" });
+    assert.equal(before.settings.cooldown_min, 15);
+    assert.equal(before.settings.webhooks.length, 1);
+    assert.equal(before.settings.webhooks[0]!.enabled, false);
+    assert.equal(before.settings.webhooks[0]!.chat_id, CHAT);
+    assert.doesNotMatch(JSON.stringify(before), /AAHabcdefghijklmnopqrstuvwxyz0123456789|open\.feishu\.cn/);
+    assert.match(fs.readFileSync(settings, "utf8"), /open\.feishu\.cn/);
+    assert.equal(await migrateRetiredWebhooks(ctx.dataRoot), 3);
+    const saved = fs.readFileSync(settings, "utf8");
+    assert.doesNotMatch(saved, /feishu|wecom|dingtalk|open\.feishu|qyapi|oapi\.dingtalk|SECfeishusecret99|SECdingsecret0001/);
+    assert.ok(saved.includes(TOKEN));
+    const ov = notifyOverview(ctx, { def });
+    assert.equal(ov.settings.system, true);
+    assert.equal(ov.settings.cooldown_min, 15);
+    assert.equal(ov.jobs[0]!.enabled, false);
+    assert.equal(ov.jobs[0]!.at, "17:00");
+    const notice = ov.inbox.items.find((x) => x.kind === "notice");
+    assert.ok(notice);
+    assert.match(notice!.title, /飞书/);
+    assert.equal(notice!.lines.join("\n").includes("3"), true);
+    assert.doesNotMatch(JSON.stringify(notice), /open\.feishu|SECfeishu|qyapi|AAHabcdefghijklmnopqrstuvwxyz0123456789/);
+    assert.equal(await migrateRetiredWebhooks(ctx.dataRoot), 0);
+    assert.equal(notifyOverview(ctx, { def }).inbox.items.filter((x) => x.kind === "notice").length, 1);
   } finally { clean(ctx); }
 });
 

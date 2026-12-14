@@ -1,8 +1,8 @@
 /**
- * **定时任务与提醒**(通用机制):到点跑垂类声明的任务 → 结果进本机收件箱 → 按用户设置推送到系统通知或群机器人。
+ * **定时任务与提醒**(通用机制):到点跑垂类声明的任务 → 结果进本机收件箱 → 按用户设置推送到系统通知或 Telegram 机器人。
  *
  * Core 只管:什么时候跑(时区 + 时刻 + 当天补跑)、能不能跑(垂类给的「今天开不开门」判定)、
- * 跑出来的消息往哪送(收件箱 / 系统通知 / 飞书 · 企业微信 · 钉钉群机器人)、
+ * 跑出来的消息往哪送(收件箱 / 系统通知 / Telegram 机器人)、
  * 怎么不吵人(静默时段、同一条 24 小时内不重复推、同一任务冷却)。
  * **任务做什么、门怎么判**全在垂类(`registerSchedule`),Core 不认识它们。
  *
@@ -10,8 +10,8 @@
  *    这句话界面上要原样说给用户 —— 不能让人以为装了就会准点推。
  * 🔴 门判定**取不到**(网络断、上游挂)时**不跑**,并在收件箱说明一次;不当成「开门」去跑。
  *    宁可少推一天,也不在本该休息的日子推一份看着正常的东西。
- * 🔴 群机器人地址本身就是凭据(拿到地址就能往群里发消息):只存本机 `notify/settings.json`(仅当前用户可读),
- *    接口只回显打码后的地址;错误信息里一律去掉地址、key 和签名密钥。
+ * 🔴 Bot token 本身就是凭据(拿到就能以这个机器人身份发消息):只存本机 `notify/settings.json`(仅当前用户可读),
+ *    接口只回显打码后的 token;错误信息里一律去掉 token 和请求地址。出站只打 `api.telegram.org`。
  *
  * 数据落在 `<dataRoot>/notify/`:settings.json(设置,0600)/ state.json(各任务上次运行)/ inbox.json(收件箱,最多 300 条)。
  */
@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { NOFOLLOW_FLAG, restrictPrivateFileAsync, writeJson } from "./fsutil.ts";
+import { publicOnlyPost } from "./net_guard.ts";
 import { ServiceError, type ServiceContext } from "./service.ts";
 
 // ---------------------------------------------------------------- 契约
@@ -110,9 +111,9 @@ export function validateSchedule(def: ScheduleDef): void {
 
 // ---------------------------------------------------------------- 存储
 
-export type WebhookKind = "feishu" | "wecom" | "dingtalk";
+export type WebhookKind = "telegram";
 
-interface Webhook { id: string; kind: WebhookKind; url: string; secret?: string; label: string; enabled: boolean }
+interface Webhook { id: string; kind: WebhookKind; token: string; chat_id: string; label: string; enabled: boolean }
 
 interface Settings {
   version: 1;
@@ -192,37 +193,71 @@ function readNotifyJson(dataRoot: string, name: "settings" | "state" | "inbox"):
   } finally { fs.closeSync(fd); }
 }
 
-/** 读设置。没有文件 = 默认值;文件坏了**报错**(原文件里可能还有能救回来的机器人地址,不能让下一次保存覆盖掉) */
-export function loadSettings(dataRoot: string): Settings {
+/**
+ * 读设置。没有文件 = 默认值;文件坏了**报错**(原文件里可能还有能救回来的 token,不能让下一次保存覆盖掉)。
+ * `dropped` 是丢掉的飞书 / 企业微信 / 钉钉条数;Telegram 记录坏了仍整份报损坏。
+ */
+function readSettings(dataRoot: string): { settings: Settings; dropped: number } {
   const raw = readNotifyJson(dataRoot, "settings");
-  if (raw === null) return structuredClone(DEFAULT_SETTINGS);
+  if (raw === null) return { settings: structuredClone(DEFAULT_SETTINGS), dropped: 0 };
   if (!isObj(raw)) return corrupt("settings");
   const quiet = isObj(raw.quiet) ? raw.quiet : {};
-  // 🔴 机器人记录坏了(字段缺 / 类型错 / 地址不合规)也按文件损坏处理:以前悄悄滤掉,
-  //    下一次随便改个开关就把这条连同它的地址从磁盘上删了(审计第二轮 A4)
   const hooks = raw.webhooks === undefined ? [] : Array.isArray(raw.webhooks) ? raw.webhooks : corrupt("settings");
+  const parsedHooks = parseWebhookList(hooks);
   return {
-    version: 1,
-    system: raw.system === true,
-    quiet: {
-      enabled: quiet.enabled === true,
-      from: typeof quiet.from === "string" && HM.test(quiet.from) ? quiet.from : DEFAULT_SETTINGS.quiet.from,
-      to: typeof quiet.to === "string" && HM.test(quiet.to) ? quiet.to : DEFAULT_SETTINGS.quiet.to,
+    dropped: parsedHooks.dropped,
+    settings: {
+      version: 1,
+      system: raw.system === true,
+      quiet: {
+        enabled: quiet.enabled === true,
+        from: typeof quiet.from === "string" && HM.test(quiet.from) ? quiet.from : DEFAULT_SETTINGS.quiet.from,
+        to: typeof quiet.to === "string" && HM.test(quiet.to) ? quiet.to : DEFAULT_SETTINGS.quiet.to,
+      },
+      cooldown_min: Number.isInteger(raw.cooldown_min) && (raw.cooldown_min as number) >= 0 && (raw.cooldown_min as number) <= 1440 ? raw.cooldown_min as number : DEFAULT_SETTINGS.cooldown_min,
+      webhooks: parsedHooks.webhooks,
+      jobs: isObj(raw.jobs) ? Object.fromEntries(Object.entries(raw.jobs).flatMap(([k, v]) => (JOB_ID.test(k) && isObj(v)
+        ? [[k, { ...(typeof v.enabled === "boolean" ? { enabled: v.enabled } : {}), ...(typeof v.at === "string" && HM.test(v.at) ? { at: v.at } : {}) }]]
+        : []))) : {},
     },
-    cooldown_min: Number.isInteger(raw.cooldown_min) && (raw.cooldown_min as number) >= 0 && (raw.cooldown_min as number) <= 1440 ? raw.cooldown_min as number : DEFAULT_SETTINGS.cooldown_min,
-    webhooks: hooks.map((h): Webhook => {
-      if (!isObj(h) || typeof h.id !== "string" || typeof h.url !== "string" || !isKind(h.kind)) return corrupt("settings");
-      if (checkWebhookUrl(h.kind, h.url) === null) return corrupt("settings");
-      return { id: h.id, kind: h.kind, url: h.url, ...(typeof h.secret === "string" && h.secret ? { secret: h.secret } : {}),
-        label: typeof h.label === "string" ? h.label.slice(0, 40) : "", enabled: h.enabled !== false };
-    }),
-    jobs: isObj(raw.jobs) ? Object.fromEntries(Object.entries(raw.jobs).flatMap(([k, v]) => (JOB_ID.test(k) && isObj(v)
-      ? [[k, { ...(typeof v.enabled === "boolean" ? { enabled: v.enabled } : {}), ...(typeof v.at === "string" && HM.test(v.at) ? { at: v.at } : {}) }]]
-      : []))) : {},
   };
 }
 
-/** 设置里有机器人地址 / 签名密钥:临时文件一创建就是仅当前用户可读,收紧后再换名,中间没有「谁都能读」的窗口 */
+/** 读设置。没有文件 = 默认值;文件坏了**报错** */
+export function loadSettings(dataRoot: string): Settings {
+  return readSettings(dataRoot).settings;
+}
+
+const RETIRED_NOTICE_TITLE = "已停用飞书、企业微信和钉钉推送";
+
+/**
+ * 把已停用的飞书 / 企业微信 / 钉钉从设置文件里去掉,并在收件箱留一条说明。
+ * 其余字段原样保留。文件本身读不出来时不写、原样抛错。没有旧渠道时不改文件。
+ * 必须在 `serial` 之外调用(它自己会进队列)。
+ */
+export async function migrateRetiredWebhooks(dataRoot: string): Promise<number> {
+  return serial(async () => {
+    const { settings, dropped } = readSettings(dataRoot);
+    if (!dropped) return 0;
+    await saveSettings(dataRoot, settings);
+    try {
+      const items = loadInbox(dataRoot);
+      if (!items.some((x) => x.kind === "notice" && x.title === RETIRED_NOTICE_TITLE)) {
+        const notice: InboxItem = {
+          id: newId(), at: new Date().toISOString(), job: "notify", job_label: "推送渠道",
+          title: RETIRED_NOTICE_TITLE, read: false, kind: "notice",
+          lines: [`原来的 ${dropped} 个群机器人已从推送渠道里移除,其余设置保持不变。请改用 Telegram 机器人。`],
+        };
+        writeJson(fileOf(dataRoot, "inbox"), { version: 1, items: [notice, ...items].slice(0, INBOX_MAX) });
+      }
+    } catch (e) {
+      if (!(e instanceof ServiceError && e.code === "notify_file_corrupt")) throw e;
+    }
+    return dropped;
+  });
+}
+
+/** 设置里有 bot token:临时文件一创建就是仅当前用户可读,收紧后再换名,中间没有「谁都能读」的窗口 */
 async function saveSettings(dataRoot: string, s: Settings): Promise<void> {
   const file = fileOf(dataRoot, "settings");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -310,67 +345,84 @@ export function inQuietHours(q: Settings["quiet"], hm: string): boolean {
 
 // ---------------------------------------------------------------- 推送渠道
 
-const WEBHOOK_RULES: Record<WebhookKind, { label: string; hosts: string[]; path: RegExp; query?: string }> = {
-  feishu: { label: "飞书", hosts: ["open.feishu.cn", "open.larksuite.com"], path: /^\/open-apis\/bot\/v2\/hook\/[A-Za-z0-9-]{8,80}$/ },
-  wecom: { label: "企业微信", hosts: ["qyapi.weixin.qq.com"], path: /^\/cgi-bin\/webhook\/send$/, query: "key" },
-  dingtalk: { label: "钉钉", hosts: ["oapi.dingtalk.com"], path: /^\/robot\/send$/, query: "access_token" },
-};
+/** 出站白名单:只连 Telegram Bot API。用户不能填别的地址。 */
+export const TELEGRAM_API_HOST = "api.telegram.org";
 
-const isKind = (v: unknown): v is WebhookKind => v === "feishu" || v === "wecom" || v === "dingtalk";
+const RETIRED_KINDS = new Set(["feishu", "wecom", "dingtalk"]);
+/** BotFather 发的 token:`数字:至少 30 位密钥`。上限挡住超长字符串;真实 token 落在这个范围里。 */
+const TOKEN_RE = /^(\d{1,16}):([A-Za-z0-9_-]{30,64})$/;
+/** 用户 / 群 / 频道的数字 id(群和频道经常是负数),或公开频道的 @用户名。 */
+const CHAT_ID_RE = /^(?:-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/;
+const HOOK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const TELEGRAM_METHODS = new Set(["sendMessage", "getUpdates"]);
+
+/** 已停用的国内群机器人整条丢掉;别的坏记录仍让整份设置报损坏,避免下一次保存把 token 抹掉。 */
+function parseWebhookList(hooks: unknown[]): { webhooks: Webhook[]; dropped: number } {
+  const webhooks: Webhook[] = [];
+  let dropped = 0;
+  for (const h of hooks) {
+    if (!isObj(h)) return corrupt("settings");
+    if (typeof h.kind === "string" && RETIRED_KINDS.has(h.kind)) { dropped++; continue; }
+    if (h.kind !== "telegram" || typeof h.id !== "string" || !HOOK_ID_RE.test(h.id)) return corrupt("settings");
+    const token = checkTelegramToken(h.token);
+    const chatId = checkChatId(h.chat_id);
+    if (!token || !chatId) return corrupt("settings");
+    webhooks.push({
+      id: h.id, kind: "telegram", token, chat_id: chatId,
+      label: typeof h.label === "string" ? h.label.slice(0, 40) : "", enabled: h.enabled !== false,
+    });
+  }
+  return { webhooks, dropped };
+}
+
+/** 校验并返回去掉首尾空白的 token;不合规返回 null。 */
+export function checkTelegramToken(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const t = raw.trim();
+  return TOKEN_RE.test(t) ? t : null;
+}
+
+/** 校验 chat id:整数(可负)或 @频道名。 */
+export function checkChatId(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const t = raw.trim();
+  if (!CHAT_ID_RE.test(t) || t === "0" || /^-0+$/.test(t)) return null;
+  return t;
+}
 
 /**
- * 只接受三家官方机器人地址(https + 固定域名 + 固定路径)。
- * 🔴 这是**白名单**,不是「不是内网就行」:任意地址都能填的话,这个功能就成了让本机替人往任意网址发请求的口子。
+ * `https://api.telegram.org/bot<token>/<method>`。
+ * 🔴 token 已经过格式校验,拼出来的地址主机只能是 api.telegram.org,不能被 token 带去别的地方。
  */
-export function checkWebhookUrl(kind: WebhookKind, raw: string): string | null {
-  let u: URL;
-  try { u = new URL(raw.trim()); } catch { return null; }
-  const rule = WEBHOOK_RULES[kind];
-  if (u.protocol !== "https:" || u.username || u.password || u.port || !rule.hosts.includes(u.hostname) || !rule.path.test(u.pathname)) return null;
-  if (rule.query && !/^[A-Za-z0-9_-]{8,128}$/.test(u.searchParams.get(rule.query) ?? "")) return null;
-  if (kind === "feishu" && u.search) return null;
-  return u.toString();
-}
-
-/** 打码:只露域名和末尾 4 位,够用户认出是哪一个 */
-export function maskWebhookUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    const tail = (u.searchParams.get("key") ?? u.searchParams.get("access_token") ?? u.pathname.split("/").pop() ?? "").slice(-4);
-    return `${u.hostname}/…${tail}`;
-  } catch { return "…"; }
-}
-
-/** 错误文字里去掉地址、key、签名密钥 —— 平台回包、网络错误都可能把它们带出来 */
-export function scrubSecrets(text: string, hook?: Pick<Webhook, "url" | "secret">): string {
-  let out = String(text);
-  const secrets: string[] = [];
-  if (hook) {
-    secrets.push(hook.url);
-    try {
-      const u = new URL(hook.url);
-      for (const v of u.searchParams.values()) secrets.push(v);
-      secrets.push(u.pathname.split("/").pop() ?? "");
-    } catch { /* 已校验过的地址不会走到这里 */ }
-    if (hook.secret) secrets.push(hook.secret);
+export function telegramMethodUrl(token: string, method: "sendMessage" | "getUpdates"): string {
+  const checked = checkTelegramToken(token);
+  if (!checked || !TELEGRAM_METHODS.has(method)) throw new PushError("Bot token 格式不对", false);
+  const url = `https://${TELEGRAM_API_HOST}/bot${checked}/${method}`;
+  const u = new URL(url);
+  if (u.protocol !== "https:" || u.hostname !== TELEGRAM_API_HOST || u.port || u.username || u.password || u.search || u.hash
+    || u.pathname !== `/bot${checked}/${method}`) {
+    throw new PushError("推送地址不被允许", false);
   }
-  for (const s of secrets.filter((x) => x.length >= 6).sort((a, b) => b.length - a.length)) out = out.split(s).join("***");
+  return url;
+}
+
+/** 打码:留下机器人数字 id 和密钥末 4 位,够用户认出是哪一个,密钥本身不回显。 */
+export function maskBotToken(token: string): string {
+  const m = TOKEN_RE.exec(token);
+  if (!m) return "…";
+  return `${m[1]}:…${m[2]!.slice(-4)}`;
+}
+
+/** 错误文字里去掉 token 和请求地址 —— 平台回包、网络错误都可能把它们带出来。 */
+export function scrubSecrets(text: string, secret?: { token?: string; url?: string }): string {
+  let out = String(text);
+  const secrets = [secret?.url, secret?.token].filter((x): x is string => !!x && x.length >= 6).sort((a, b) => b.length - a.length);
+  for (const s of secrets) out = out.split(s).join("***");
   return out.replace(/https?:\/\/\S+/gi, "<地址>").slice(0, 200);
 }
 
-/** 飞书:以 `timestamp\nsecret` 为 HMAC-SHA256 密钥、对空串签名,base64;timestamp 单位秒,放进请求体 */
-export function feishuSign(secret: string, tsSec: number): string {
-  return crypto.createHmac("sha256", `${tsSec}\n${secret}`).update("").digest("base64");
-}
-
-/** 钉钉:以 secret 为密钥、对 `timestamp\nsecret` 签名,base64 后再 URL 编码;timestamp 单位毫秒,拼在地址上 */
-export function dingtalkSign(secret: string, tsMs: number): string {
-  return encodeURIComponent(crypto.createHmac("sha256", secret).update(`${tsMs}\n${secret}`).digest("base64"));
-}
-
-/** 企业微信文本消息上限 2048 字节,三家取最小的那个;中文 3 字节一个,按字节截 */
-const TEXT_MAX_BYTES = 2000;
-function clipBytes(text: string, max = TEXT_MAX_BYTES): string {
+/** 系统通知正文很短,按字节截(中文 3 字节一个)。 */
+function clipBytes(text: string, max: number): string {
   if (Buffer.byteLength(text, "utf8") <= max) return text;
   const tail = "\n…(完整内容见收件箱)";
   let out = "";
@@ -381,10 +433,23 @@ function clipBytes(text: string, max = TEXT_MAX_BYTES): string {
   return out + tail;
 }
 
+/** Telegram sendMessage 上限 4096 个字符。按码点截,不把一对代理项从中间切开。 */
+const TEXT_MAX_CHARS = 4096;
+const CLIP_TAIL = "\n…(完整内容见收件箱)";
+function clipChars(text: string, max = TEXT_MAX_CHARS): string {
+  if (text.length <= max) return text;
+  let out = "";
+  for (const ch of text) {
+    if (out.length + ch.length + CLIP_TAIL.length > max) break;
+    out += ch;
+  }
+  return out + CLIP_TAIL;
+}
+
 export function messageText(m: Pick<NotifyMessage, "title" | "lines" | "link">, base = uiBase()): string {
   const local = /^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(base);
   const link = m.link ? `\n${local ? "在本机打开" : "打开"}:${base}${m.link}` : "";
-  return clipBytes(`【${m.title}】\n${m.lines.join("\n")}${link}`);
+  return clipChars(`【${m.title}】\n${m.lines.join("\n")}${link}`);
 }
 
 /**
@@ -408,46 +473,86 @@ class PushError extends Error {
   constructor(message: string, retry: boolean) { super(message); this.retry = retry; }
 }
 
-export function webhookRequest(hook: Webhook, text: string, now: Date): { url: string; body: Record<string, unknown> } {
-  if (hook.kind === "feishu") {
-    const ts = Math.floor(now.getTime() / 1000);
-    return { url: hook.url, body: { ...(hook.secret ? { timestamp: String(ts), sign: feishuSign(hook.secret, ts) } : {}), msg_type: "text", content: { text } } };
-  }
-  if (hook.kind === "dingtalk") {
-    const ts = now.getTime();
-    return { url: hook.secret ? `${hook.url}&timestamp=${ts}&sign=${dingtalkSign(hook.secret, ts)}` : hook.url, body: { msgtype: "text", text: { content: text } } };
-  }
-  return { url: hook.url, body: { msgtype: "text", text: { content: text } } };
+export function telegramSendBody(hook: Webhook, text: string): { url: string; body: { chat_id: string; text: string; disable_web_page_preview: true } } {
+  return {
+    url: telegramMethodUrl(hook.token, "sendMessage"),
+    body: { chat_id: hook.chat_id, text, disable_web_page_preview: true },
+  };
 }
 
-async function postWebhook(hook: Webhook, text: string, deps: Deps): Promise<void> {
-  const doFetch = deps.fetch ?? fetch;
+async function telegramFetch(url: string, body: unknown, deps: Deps): Promise<Response> {
+  const payload = JSON.stringify(body);
+  const headers = { "Content-Type": "application/json; charset=utf-8" };
+  const signal = AbortSignal.timeout(15_000);
+  if (deps.fetch) return deps.fetch(url, { method: "POST", headers, body: payload, redirect: "error", signal });
+  return publicOnlyPost(url, { headers, body: payload, signal });
+}
+
+async function telegramCall(token: string, method: "sendMessage" | "getUpdates", body: Record<string, unknown>, deps: Deps): Promise<Record<string, unknown>> {
+  const url = telegramMethodUrl(token, method);
+  const secret = { token, url };
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   let last: PushError | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await sleep(attempt === 1 ? 1000 : 3000);
-    // 每次重试重新签名:签名带时间戳,平台只认一小时内的
-    const { url, body } = webhookRequest(hook, text, new Date());
     try {
-      const res = await doFetch(url, {
-        method: "POST", headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(body),
-        redirect: "error", signal: AbortSignal.timeout(10_000),
-      });
+      const res = await telegramFetch(url, body, deps);
       const raw = await res.text();
-      if (res.status === 429 || res.status >= 500) { last = new PushError(`平台暂时不可用(HTTP ${res.status})`, true); continue; }
-      if (!res.ok) throw new PushError(`平台拒绝(HTTP ${res.status})`, false);
-      let j: Record<string, unknown> = {};
-      try { j = JSON.parse(raw) as Record<string, unknown>; } catch { throw new PushError("平台返回的不是 JSON", false); }
-      const code = hook.kind === "feishu" ? (j.code ?? j.StatusCode) : j.errcode;
-      if (code === 0) return;
-      const msg = String(j.msg ?? j.errmsg ?? j.StatusMessage ?? "");
-      throw new PushError(`平台返回错误 ${String(code)}${msg ? `:${msg}` : ""}`, false);
+      let j: Record<string, unknown> | null = null;
+      try { j = JSON.parse(raw) as Record<string, unknown>; } catch { j = null; }
+      const desc = j && typeof j.description === "string" ? j.description : "";
+      const retry = res.status === 429 || res.status >= 500 || j?.error_code === 429;
+      if (retry) {
+        last = new PushError(scrubSecrets(`Telegram 暂时不可用(HTTP ${res.status})${desc ? `:${desc}` : ""}`, secret), true);
+        continue;
+      }
+      if (!res.ok || !j || j.ok !== true) {
+        throw new PushError(scrubSecrets(`Telegram 拒绝${desc ? `:${desc}` : `(HTTP ${res.status})`}`, secret), false);
+      }
+      return j;
     } catch (e) {
-      if (e instanceof PushError && !e.retry) throw new PushError(scrubSecrets(e.message, hook), false);
-      last = new PushError(scrubSecrets(e instanceof Error ? e.message : String(e), hook), true);
+      if (e instanceof PushError && !e.retry) throw new PushError(scrubSecrets(e.message, secret), false);
+      last = new PushError(scrubSecrets(e instanceof Error ? e.message : String(e), secret), true);
     }
   }
   throw last ?? new PushError("发送失败", false);
+}
+
+async function postWebhook(hook: Webhook, text: string, deps: Deps): Promise<void> {
+  const { body } = telegramSendBody(hook, text);
+  await telegramCall(hook.token, "sendMessage", body, deps);
+}
+
+interface TelegramChat { id: string; type: string; title: string }
+
+function chatTitle(chat: Record<string, unknown>): string {
+  const parts = [chat.title, typeof chat.username === "string" && chat.username ? `@${chat.username.replace(/^@/, "")}` : "", chat.first_name, chat.last_name]
+    .filter((x): x is string => typeof x === "string" && x.trim() !== "");
+  return parts.join(" ").replace(/\s+/g, " ").slice(0, 80);
+}
+
+function chatsFromUpdates(body: Record<string, unknown>): TelegramChat[] {
+  if (!Array.isArray(body.result)) return [];
+  const seen = new Map<string, TelegramChat>();
+  for (const u of body.result) {
+    if (!isObj(u)) continue;
+    const carrier = [u.message, u.edited_message, u.channel_post, u.edited_channel_post, u.my_chat_member].find(isObj);
+    const chat = carrier && isObj(carrier.chat) ? carrier.chat : null;
+    if (!chat || (typeof chat.id !== "number" && typeof chat.id !== "string")) continue;
+    const id = checkChatId(String(chat.id));
+    if (!id || seen.has(id)) continue;
+    seen.set(id, { id, type: typeof chat.type === "string" ? chat.type.slice(0, 32) : "", title: chatTitle(chat) });
+    if (seen.size >= 20) break;
+  }
+  return [...seen.values()];
+}
+
+/** 用 getUpdates 列出最近跟这个机器人说过话的会话。不回消息正文,也不回 token。 */
+export async function telegramRecentChats(token: string, deps: Deps = {}): Promise<TelegramChat[]> {
+  const checked = checkTelegramToken(token);
+  if (!checked) throw new PushError("Bot token 格式不对", false);
+  const j = await telegramCall(checked, "getUpdates", { limit: 100, timeout: 0 }, deps);
+  return chatsFromUpdates(j);
 }
 
 export function systemSupported(platform: NodeJS.Platform = process.platform): boolean {
@@ -456,7 +561,7 @@ export function systemSupported(platform: NodeJS.Platform = process.platform): b
 
 /**
  * 系统通知。参数**按 argv 传**,不拼进脚本字符串 —— 消息里有引号、反斜杠也不会变成脚本。
- * ⚠️ Windows 暂不支持(没有不装第三方模块就稳定可用的写法),界面上会说明并建议用群机器人。
+ * ⚠️ Windows 暂不支持(没有不装第三方模块就稳定可用的写法),界面上会说明并建议用 Telegram 机器人。
  */
 function systemNotify(title: string, body: string, platform: NodeJS.Platform): Promise<void> {
   const run = (cmd: string, args: string[]) => new Promise<void>((resolve, reject) => {
@@ -466,7 +571,7 @@ function systemNotify(title: string, body: string, platform: NodeJS.Platform): P
     return run("osascript", ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, body]);
   }
   if (platform === "linux") return run("notify-send", ["--", title, body]);
-  return Promise.reject(new PushError("系统通知目前只支持 macOS 和 Linux;Windows 请用群机器人推送", false));
+  return Promise.reject(new PushError("系统通知目前只支持 macOS 和 Linux;Windows 请用 Telegram 机器人推送", false));
 }
 
 interface PushOutcome { channel: string; ok: boolean; error?: string }
@@ -481,9 +586,9 @@ async function pushAll(settings: Settings, m: NotifyMessage, deps: Deps): Promis
     } catch (e) { out.push({ channel: "系统通知", ok: false, error: e instanceof Error ? e.message : String(e) }); }
   }
   for (const h of settings.webhooks.filter((x) => x.enabled)) {
-    const name = h.label || WEBHOOK_RULES[h.kind].label;
+    const name = h.label || `Telegram ${h.chat_id}`;
     try { await postWebhook(h, messageText(m), deps); out.push({ channel: name, ok: true }); } catch (e) {
-      out.push({ channel: name, ok: false, error: scrubSecrets(e instanceof Error ? e.message : String(e), h) });
+      out.push({ channel: name, ok: false, error: scrubSecrets(e instanceof Error ? e.message : String(e), { token: h.token }) });
     }
   }
   return out;
@@ -666,6 +771,7 @@ export async function tick(ctx: ServiceContext, opts: { now?: Date; clock?: () =
   try {
     lock = tryLock(ctx.dataRoot, now);
     if (!lock) return { ...report, skipped: "另一个后台进程正在调度" };
+    await migrateRetiredWebhooks(ctx.dataRoot);
     const settings = loadSettings(ctx.dataRoot);
     const state = loadState(ctx.dataRoot);
     const due = def.jobs.filter((j) => {
@@ -771,7 +877,7 @@ export function notifyOverview(ctx: ServiceContext, opts: { def?: ScheduleDef | 
       system_supported: systemSupported(opts.platform),
       quiet: settings.quiet,
       cooldown_min: settings.cooldown_min,
-      webhooks: settings.webhooks.map((h) => ({ id: h.id, kind: h.kind, kind_label: WEBHOOK_RULES[h.kind].label, label: h.label, enabled: h.enabled, url: maskWebhookUrl(h.url), signed: h.kind !== "wecom" && !!h.secret })),
+      webhooks: settings.webhooks.map((h) => ({ id: h.id, kind: h.kind, kind_label: "Telegram", label: h.label, enabled: h.enabled, token: maskBotToken(h.token), chat_id: h.chat_id })),
     },
     inbox: { items: inbox.slice(0, 100), unread: inbox.filter((x) => !x.read).length, total: inbox.length },
   };
@@ -785,6 +891,7 @@ const onlyKeys = (b: Record<string, unknown>, keys: string[]) => {
 
 /** 所有写操作的单一入口(POST /notify/<action>) */
 export async function notifyAction(ctx: ServiceContext, action: string, body: unknown, opts: { def?: ScheduleDef | null; deps?: Deps; now?: Date } = {}): Promise<unknown> {
+  await migrateRetiredWebhooks(ctx.dataRoot);
   const def = opts.def === undefined ? currentSchedule() : opts.def;
   const deps = opts.deps ?? {};
   const b = isObj(body) ? body : bad("请求体必须是对象");
@@ -821,23 +928,28 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       return notifyOverview(ctx, { def });
     }
     case "webhooks/add": {
-      onlyKeys(b, ["kind", "url", "secret", "label"]);
-      if (!isKind(b.kind)) bad("kind 只能是 feishu / wecom / dingtalk");
-      const kind = b.kind as WebhookKind;
-      const url = typeof b.url === "string" ? checkWebhookUrl(kind, b.url) : null;
-      if (!url) bad(`这不是${WEBHOOK_RULES[kind].label}群机器人的地址(只接受 ${WEBHOOK_RULES[kind].hosts.join(" / ")} 的官方机器人地址)`);
-      // 企业微信群机器人没有签名密钥这一项:填了也用不上,别存下来让页面显示成「已签名」
-      if (kind === "wecom" && b.secret !== undefined && b.secret !== "") bad("企业微信群机器人没有签名密钥,不用填");
-      const secret = b.secret === undefined || b.secret === "" ? undefined : typeof b.secret === "string" && /^[\x21-\x7e]{8,128}$/.test(b.secret.trim()) ? b.secret.trim() : bad("签名密钥格式不对");
+      onlyKeys(b, ["kind", "token", "chat_id", "label"]);
+      if (b.kind !== undefined && b.kind !== "telegram") bad("推送渠道只支持 Telegram 机器人");
+      const token = checkTelegramToken(b.token) ?? bad("Bot token 格式不对。打开 Telegram 的 @BotFather,发送 /newbot,它给你的是一串「数字:字母」");
+      const chatId = checkChatId(typeof b.chat_id === "number" ? String(b.chat_id) : b.chat_id) ?? bad("chat id 格式不对。可以是数字(群组一般是负数),或频道用户名(以 @ 开头)");
       const label = b.label === undefined ? "" : typeof b.label === "string" ? b.label.trim().slice(0, 40) : bad("label 必须是文字");
       await serial(async () => {
         const s = loadSettings(ctx.dataRoot);
-        if (s.webhooks.length >= 10) bad("最多 10 个群机器人");
-        if (s.webhooks.some((h) => h.url === url)) bad("这个机器人已经加过了");
-        s.webhooks.push({ id: newId(), kind, url: url!, ...(secret ? { secret } : {}), label, enabled: true });
+        if (s.webhooks.length >= 10) bad("最多 10 个 Telegram 渠道");
+        if (s.webhooks.some((h) => h.token === token && h.chat_id === chatId)) bad("这个机器人和 chat id 已经加过了");
+        s.webhooks.push({ id: newId(), kind: "telegram", token, chat_id: chatId, label, enabled: true });
         await saveSettings(ctx.dataRoot, s);
       });
       return notifyOverview(ctx, { def });
+    }
+    case "telegram/chats": {
+      onlyKeys(b, ["token"]);
+      const token = checkTelegramToken(b.token) ?? bad("Bot token 格式不对。打开 Telegram 的 @BotFather,发送 /newbot,它给你的是一串「数字:字母」");
+      try {
+        return { chats: await telegramRecentChats(token, deps) };
+      } catch (e) {
+        bad(scrubSecrets(e instanceof Error ? e.message : String(e), { token }));
+      }
     }
     case "webhooks/update":
     case "webhooks/remove": {
@@ -848,7 +960,7 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       await serial(async () => {
         const s = loadSettings(ctx.dataRoot);
         const i = s.webhooks.findIndex((h) => h.id === b.id);
-        if (i < 0) throw new ServiceError("not_found", "没有这个群机器人(可能已经删掉了)");
+        if (i < 0) throw new ServiceError("not_found", "没有这个 Telegram 渠道(可能已经删掉了)");
         if (action === "webhooks/remove") s.webhooks.splice(i, 1);
         else s.webhooks[i] = { ...s.webhooks[i]!, ...(b.enabled !== undefined ? { enabled: b.enabled as boolean } : {}), ...(b.label !== undefined ? { label: (b.label as string).trim().slice(0, 40) } : {}) };
         await saveSettings(ctx.dataRoot, s);
@@ -862,7 +974,7 @@ export async function notifyAction(ctx: ServiceContext, action: string, body: un
       const stamp = def ? `${localClock(now, def.timeZone).day} ${localClock(now, def.timeZone).hm}` : `${now.toISOString().slice(0, 16).replace("T", " ")}(UTC)`;
       const msg: NotifyMessage = { title: "测试消息", lines: [`这是一条测试消息,${stamp} 发出。收到说明这个渠道能用。`], link: "/inbox", dedupeKey: `test:${now.getTime()}` };
       if (b.channel === "system") {
-        if (!systemSupported(deps.platform)) bad("系统通知目前只支持 macOS 和 Linux;Windows 请用群机器人推送");
+        if (!systemSupported(deps.platform)) bad("系统通知目前只支持 macOS 和 Linux;Windows 请用 Telegram 机器人推送");
         const outs = await pushAll({ ...settings, system: true, webhooks: [] }, msg, deps);
         return outs[0]!;
       }

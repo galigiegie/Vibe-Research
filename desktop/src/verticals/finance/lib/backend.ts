@@ -362,14 +362,17 @@ export const backend = {
   auditCheckHead: (head: string) =>
     call<HeadCheck>("/audit/check-head", { method: "POST", body: JSON.stringify({ head }) }),
 
-  /** 定时提醒:设置、任务、收件箱一次取全(机器人地址已打码) */
+  /** 定时提醒:设置、任务、收件箱一次取全(bot token 已打码) */
   notify: () => call<NotifyOverview>("/notify"),
   /** 写操作:settings / webhooks/add|update|remove / jobs/run / inbox/read|clear,都回新的全貌 */
   notifyAction: (action: string, body: Record<string, unknown>) =>
     call<NotifyOverview>(`/notify/${action}`, { method: "POST", body: JSON.stringify(body) }),
-  /** 发送测试:返回这个渠道发没发出去,失败原因已去掉地址和密钥 */
+  /** 发送测试:返回这个渠道发没发出去,失败原因已去掉 token */
   notifyTest: (channel: string) =>
     call<{ channel: string; ok: boolean; error?: string }>("/notify/test", { method: "POST", body: JSON.stringify({ channel }) }),
+  /** 用 getUpdates 列出最近跟这个机器人说过话的会话;不回消息正文 */
+  notifyTelegramChats: (token: string) =>
+    call<{ chats: { id: string; type: string; title: string }[] }>("/notify/telegram/chats", { method: "POST", body: JSON.stringify({ token }) }),
 
   /** 事件日历:自选和持仓的公司事件 + 台账日子 + 宏观;refresh=true 不用缓存 */
   calendar: (opts: { days?: number; refresh?: boolean } = {}) => {

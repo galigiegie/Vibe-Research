@@ -1,6 +1,6 @@
 /**
  * 定时提醒与收件箱的界面数据(后端见 orchestrator/src/notify.ts + finance/schedule.ts)。
- * 群机器人地址后端只回显打码后的样子;这里也不缓存用户填的原始地址。
+ * Bot token 后端只回显打码后的样子;这里也不缓存用户填的原文。
  */
 export interface NotifyJob {
   id: string;
@@ -16,9 +16,12 @@ export interface NotifyJob {
   running: boolean;
 }
 
-export type WebhookKind = "feishu" | "wecom" | "dingtalk";
+export type WebhookKind = "telegram";
 
-export interface NotifyWebhook { id: string; kind: WebhookKind; kind_label: string; label: string; enabled: boolean; url: string; signed: boolean }
+export interface NotifyWebhook { id: string; kind: WebhookKind; kind_label: string; label: string; enabled: boolean; token: string; chat_id: string }
+
+/** 推送渠道表单上的说明。token 不写进这句话。 */
+export const TELEGRAM_HELP = "在 Telegram 里打开 @BotFather,发送 /newbot,按提示起名。它会给你一串 token,形如 123456789:AAH…,填在上面。token 只存在本机,保存后页面上只显示打码。然后给这个机器人发一条消息:私聊直接发;群组要先把机器人拉进群并说一句话;频道要把它加为管理员。chat id 可以是你的数字 id、群 id(一般是负数)或频道用户名(如 @channelname)。点「读取最近的 chat id」会由本机向 Telegram 查询最近跟机器人说过话的会话;也可以自己在浏览器打开 https://api.telegram.org/bot<token>/getUpdates(把 <token> 换成你的 token),在返回的 chat.id 里找。查自己的数字 id 还可以给 @userinfobot 发一条消息。";
 
 export interface InboxItem { id: string; at: string; job: string; job_label: string; title: string; lines: string[]; link?: string; read: boolean; kind: "message" | "notice" }
 
@@ -55,15 +58,6 @@ export function jobStatusLabel(job: Pick<NotifyJob, "status" | "running">): { te
     default: return { text: "还没运行过", tone: "muted" };
   }
 }
-
-export const WEBHOOK_KINDS: { kind: WebhookKind; label: string; signLabel: string | null; hint: string }[] = [
-  { kind: "feishu", label: "飞书", signLabel: "签名校验密钥",
-    hint: "群设置 → 群机器人 → 添加机器人 → 自定义机器人,复制 Webhook 地址。建议在「安全设置」里开「签名校验」,把密钥一起填上。" },
-  { kind: "wecom", label: "企业微信", signLabel: null,
-    hint: "群聊右上角 → 消息推送(群机器人)→ 添加,复制 Webhook 地址。企业微信没有签名,地址本身就能发消息,别发给别人。" },
-  { kind: "dingtalk", label: "钉钉", signLabel: "加签密钥(SEC 开头)",
-    hint: "群设置 → 机器人 → 添加机器人 → 自定义,复制 Webhook 地址。建议安全设置选「加签」,把 SEC 开头的密钥一起填上。" },
-];
 
 /** 本地时间显示(收件箱时间是 UTC ISO) */
 export function formatInboxTime(iso: string, now = new Date()): string {

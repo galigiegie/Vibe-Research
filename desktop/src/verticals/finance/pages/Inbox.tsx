@@ -4,7 +4,7 @@ import { Bell, BellOff, CheckCheck, Clock, Inbox as InboxIcon, Play, Plus, Send,
 import { PageHeader } from "@/components/ui/PageHeader";
 import { GlassCard } from "@/components/ui/GlassCard";
 import { backend, ApiError } from "@/lib/backend";
-import { NOTIFY_CHANGED, WEBHOOK_KINDS, formatInboxTime, jobStatusLabel, type NotifyJob, type NotifyOverview, type WebhookKind } from "@/lib/notify";
+import { NOTIFY_CHANGED, TELEGRAM_HELP, formatInboxTime, jobStatusLabel, type NotifyJob, type NotifyOverview } from "@/lib/notify";
 import { useAiPage } from "../../../core/ai/pageContext";
 import { cn } from "@/lib/utils";
 
@@ -57,32 +57,47 @@ function JobRow({ job, busy, onToggle, onTime, onRun }: { job: NotifyJob; busy: 
   </div>;
 }
 
-function AddWebhook({ onAdd }: { onAdd: (b: { kind: WebhookKind; url: string; secret: string; label: string }) => Promise<boolean> }) {
-  const [kind, setKind] = useState<WebhookKind>("feishu");
-  const [url, setUrl] = useState("");
-  const [secret, setSecret] = useState("");
+const TOKEN_RE = /^\d{1,16}:[A-Za-z0-9_-]{30,64}$/;
+const CHAT_TYPE: Record<string, string> = { private: "私聊", group: "群", supergroup: "群", channel: "频道" };
+
+export function TelegramChannelForm({ onAdd }: { onAdd: (b: { token: string; chat_id: string; label: string }) => Promise<boolean> }) {
+  const [token, setToken] = useState("");
+  const [chatId, setChatId] = useState("");
   const [label, setLabel] = useState("");
   const [saving, setSaving] = useState(false);
-  const meta = WEBHOOK_KINDS.find((k) => k.kind === kind)!;
+  const [looking, setLooking] = useState(false);
+  const [chats, setChats] = useState<{ id: string; type: string; title: string }[]>([]);
+  const [lookupNote, setLookupNote] = useState("");
+  const tokenOk = TOKEN_RE.test(token.trim());
   return <form className="mt-3 space-y-2 rounded-xl border border-dashed border-border/70 p-3" onSubmit={async (e) => {
     e.preventDefault();
     setSaving(true);
-    // 地址只在这次请求里带上;加成功就清空输入框,页面上不留原文
-    if (await onAdd({ kind, url, secret, label })) { setUrl(""); setSecret(""); setLabel(""); }
+    // token 只在这次请求里带上;加成功就清空输入框,页面上不留原文
+    if (await onAdd({ token, chat_id: chatId, label })) { setToken(""); setChatId(""); setLabel(""); setChats([]); setLookupNote(""); }
     setSaving(false);
   }}>
+    <input aria-label="备注名" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="备注名(可不填,如:投研群)" maxLength={40} className={cn(INPUT, "w-full py-1.5")} />
+    <input aria-label="Bot Token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)}
+      placeholder="Bot token(数字:一长串字母,@BotFather 发给你)" className={cn(INPUT, "w-full py-1.5 font-mono")} />
     <div className="flex flex-wrap gap-2">
-      <select aria-label="机器人类型" value={kind} onChange={(e) => { setKind(e.target.value as WebhookKind); setSecret(""); }} className={cn(INPUT, "py-1.5")}>
-        {WEBHOOK_KINDS.map((k) => <option key={k.kind} value={k.kind}>{k.label}</option>)}
-      </select>
-      <input aria-label="备注名" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="备注名(可不填,如:投研群)" maxLength={40} className={cn(INPUT, "min-w-40 flex-1 py-1.5")} />
+      <input aria-label="Chat ID" autoComplete="off" spellCheck={false} value={chatId} onChange={(e) => setChatId(e.target.value)}
+        placeholder="chat id:数字、负数群 id,或 @channelname" className={cn(INPUT, "min-w-40 flex-1 py-1.5 font-mono")} />
+      <button type="button" disabled={looking || saving || !tokenOk} onClick={() => {
+        setLooking(true); setLookupNote("");
+        void backend.notifyTelegramChats(token.trim()).then((r) => {
+          setChats(r.chats);
+          setLookupNote(r.chats.length ? "" : "没有最近的对话。先给机器人发一条消息(群里也要说一句),再试一次。");
+        }, (e: unknown) => { setChats([]); setLookupNote(errText(e)); }).finally(() => setLooking(false));
+      }} className={BTN}>{looking ? "读取中…" : "读取最近的 chat id"}</button>
     </div>
-    <input aria-label="Webhook 地址" type="password" autoComplete="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)}
-      placeholder={`${meta.label}机器人的 Webhook 地址`} className={cn(INPUT, "w-full py-1.5 font-mono")} />
-    {meta.signLabel && <input aria-label={meta.signLabel} type="password" autoComplete="off" spellCheck={false} value={secret} onChange={(e) => setSecret(e.target.value)}
-      placeholder={`${meta.signLabel}(可不填)`} className={cn(INPUT, "w-full py-1.5 font-mono")} />}
-    <p className="text-[11px] leading-5 text-muted-foreground">{meta.hint} 只用「自定义关键词」校验时,消息可能被平台拒收。</p>
-    <button type="submit" disabled={saving || !url.trim()} className={BTN}><Plus className="h-3.5 w-3.5" />{saving ? "添加中…" : "添加"}</button>
+    {lookupNote && <p className="text-[11px] leading-5 text-muted-foreground">{lookupNote}</p>}
+    {chats.length > 0 && <div className="flex flex-wrap gap-2">
+      {chats.map((c) => <button type="button" key={c.id} onClick={() => setChatId(c.id)} className={BTN}>
+        {(CHAT_TYPE[c.type] ?? c.type) || "会话"} · {c.title || c.id} · <span className="font-mono">{c.id}</span>
+      </button>)}
+    </div>}
+    <p className="text-[11px] leading-5 text-muted-foreground">{TELEGRAM_HELP}</p>
+    <button type="submit" disabled={saving || !token.trim() || !chatId.trim()} className={BTN}><Plus className="h-3.5 w-3.5" />{saving ? "添加中…" : "添加"}</button>
   </form>;
 }
 
@@ -138,7 +153,7 @@ export function Inbox() {
   const sched = data?.scheduler;
   return <div>
     <PageHeader title="提醒"
-      subtitle="交易日收盘后自动整理「收盘摘要」和「自选变化」放进这里,也可以推到系统通知或飞书 / 企业微信 / 钉钉群。只列事实,不给买卖建议。"
+      subtitle="交易日收盘后自动整理「收盘摘要」和「自选变化」放进这里,也可以推到系统通知或 Telegram。只列事实,不给买卖建议。"
       actions={inbox && inbox.total > 0 && <>
         <button type="button" onClick={() => void act("read", "inbox/read", { all: true })} disabled={!inbox.unread || busy !== null} className={BTN}><CheckCheck className="h-3.5 w-3.5" />全部标为已读</button>
         <button type="button" onClick={() => { if (confirm("清空收件箱?")) void act("clear", "inbox/clear", {}); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" />清空</button>
@@ -194,14 +209,14 @@ export function Inbox() {
               <span className="text-sm">系统通知</span>
               <button type="button" onClick={() => void test("system")} disabled={!s!.system_supported || busy !== null} className={cn(BTN, "ml-auto")}><Send className="h-3.5 w-3.5" />发送测试</button>
               <p className="w-full text-[11px] leading-5 text-muted-foreground">
-                {s!.system_supported ? "macOS 第一次使用时,如果没弹出来,到「系统设置 → 通知」里允许「脚本编辑器」。" : "系统通知目前只支持 macOS 和 Linux;Windows 请用群机器人推送。"}
+                {s!.system_supported ? "macOS 第一次使用时,如果没弹出来,到「系统设置 → 通知」里允许「脚本编辑器」。" : "系统通知目前只支持 macOS 和 Linux;Windows 请用 Telegram 机器人推送。"}
                 {testResult.system && <span className="ml-1 text-foreground">{testResult.system}</span>}
               </p>
             </div>
             {s!.webhooks.map((h) => <div key={h.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border/60 p-3">
               <Switch on={h.enabled} label={`${h.enabled ? "停用" : "启用"}${h.label || h.kind_label}`} onChange={(v) => void act(`hook:${h.id}`, "webhooks/update", { id: h.id, enabled: v })} />
               <span className="text-sm">{h.label || h.kind_label}</span>
-              <span className="text-[11px] text-muted-foreground">{h.kind_label} · <span className="font-mono">{h.url}</span>{h.signed ? " · 已签名" : ""}</span>
+              <span className="text-[11px] text-muted-foreground">{h.kind_label} · <span className="font-mono">{h.token}</span> · chat <span className="font-mono">{h.chat_id}</span></span>
               <span className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void test(h.id)} disabled={busy !== null} className={BTN}><Send className="h-3.5 w-3.5" />发送测试</button>
                 <button type="button" aria-label={`删除${h.label || h.kind_label}`} onClick={() => { if (confirm(`删除「${h.label || h.kind_label}」?`)) void act(`hook:${h.id}`, "webhooks/remove", { id: h.id }); }} disabled={busy !== null} className={cn(BTN, "hover:text-destructive")}><Trash2 className="h-3.5 w-3.5" /></button>
@@ -209,7 +224,7 @@ export function Inbox() {
               {testResult[h.id] && <p className="w-full text-[11px] text-foreground">{testResult[h.id]}</p>}
             </div>)}
           </div>
-          <AddWebhook onAdd={(b) => act("hook:add", "webhooks/add", { kind: b.kind, url: b.url.trim(), ...(b.secret.trim() ? { secret: b.secret.trim() } : {}), ...(b.label.trim() ? { label: b.label.trim() } : {}) })} />
+          <TelegramChannelForm onAdd={(b) => act("hook:add", "webhooks/add", { kind: "telegram", token: b.token.trim(), chat_id: b.chat_id.trim(), ...(b.label.trim() ? { label: b.label.trim() } : {}) })} />
         </Section>
 
         <Section title="免打扰" icon={s!.quiet.enabled ? <BellOff className="h-4 w-4 text-primary" /> : <Bell className="h-4 w-4 text-primary" />}>

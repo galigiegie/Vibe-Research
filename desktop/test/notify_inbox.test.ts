@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { backend } from "../src/verticals/finance/lib/backend.ts";
-import { WEBHOOK_KINDS, formatInboxTime, jobStatusLabel } from "../src/verticals/finance/lib/notify.ts";
+import { TELEGRAM_HELP, formatInboxTime, jobStatusLabel } from "../src/verticals/finance/lib/notify.ts";
+import { textOf, withRenderer } from "./helpers/render.ts";
 
 const read = (p: string) => readFileSync(new URL(`../src/verticals/finance/${p}`, import.meta.url), "utf8");
 
@@ -23,10 +24,29 @@ test("收件箱时间:当天只显示时分,跨天带日期,坏时间不显示",
   assert.equal(formatInboxTime("not-a-date", now), "");
 });
 
-test("三种群机器人都有接入说明,企业微信不出签名框", () => {
-  assert.deepEqual(WEBHOOK_KINDS.map((k) => k.kind), ["feishu", "wecom", "dingtalk"]);
-  assert.equal(WEBHOOK_KINDS.find((k) => k.kind === "wecom")!.signLabel, null);
-  for (const k of WEBHOOK_KINDS) assert.ok(k.hint.length > 20, k.kind);
+test("Telegram 接入说明写了 BotFather、getUpdates 和 chat id", () => {
+  assert.match(TELEGRAM_HELP, /@BotFather/);
+  assert.match(TELEGRAM_HELP, /\/newbot/);
+  assert.match(TELEGRAM_HELP, /getUpdates/);
+  assert.match(TELEGRAM_HELP, /@userinfobot/);
+  assert.match(TELEGRAM_HELP, /@channelname/);
+  assert.doesNotMatch(TELEGRAM_HELP, /飞书|企业微信|钉钉/);
+});
+
+test("添加渠道的表单把说明渲染出来,没有旧平台", async () => {
+  await withRenderer(async (r) => {
+    const { TelegramChannelForm } = await r.load("/src/verticals/finance/pages/Inbox.tsx");
+    const html = r.html(TelegramChannelForm, { onAdd: async () => true });
+    const text = textOf(html);
+    assert.match(text, /@BotFather/);
+    assert.match(text, /getUpdates/);
+    assert.match(text, /@userinfobot/);
+    assert.match(text, /读取最近的 chat id/);
+    assert.match(html, /aria-label="Bot Token"/);
+    assert.match(html, /aria-label="Chat ID"/);
+    assert.doesNotMatch(text, /飞书|企业微信|钉钉/);
+    assert.doesNotMatch(html, /<select/);
+  });
 });
 
 test("前端调用:读走 GET,写走 POST JSON,测试只带渠道 id", async () => {
@@ -40,16 +60,21 @@ test("前端调用:读走 GET,写走 POST JSON,测试只带渠道 id", async () 
     await backend.notify();
     await backend.notifyAction("inbox/read", { all: true });
     await backend.notifyTest("system");
+    await backend.notifyTelegramChats("123456789:AAHabcdefghijklmnopqrstuvwxyz0123456789");
   } finally { globalThis.fetch = prev; }
-  assert.deepEqual(calls.map((c) => [c.url, c.method]), [["/api/notify", "GET"], ["/api/notify/inbox/read", "POST"], ["/api/notify/test", "POST"]]);
+  assert.deepEqual(calls.map((c) => [c.url, c.method]), [
+    ["/api/notify", "GET"], ["/api/notify/inbox/read", "POST"], ["/api/notify/test", "POST"], ["/api/notify/telegram/chats", "POST"],
+  ]);
   assert.deepEqual(JSON.parse(calls[1]!.body!), { all: true });
   assert.deepEqual(JSON.parse(calls[2]!.body!), { channel: "system" });
+  assert.deepEqual(JSON.parse(calls[3]!.body!), { token: "123456789:AAHabcdefghijklmnopqrstuvwxyz0123456789" });
 });
 
-test("提醒页:地址和密钥用密码框、不进本地存储,说明只在程序运行时生效,不给买卖建议", () => {
+test("提醒页:token 用密码框、不进本地存储,说明只在程序运行时生效,不给买卖建议", () => {
   const page = read("pages/Inbox.tsx");
-  assert.match(page, /aria-label="Webhook 地址" type="password" autoComplete="off"/);
-  assert.match(page, /type="password" autoComplete="off" spellCheck=\{false\} value=\{secret\}/);
+  assert.match(page, /aria-label="Bot Token" type="password" autoComplete="off"/);
+  assert.match(page, /type="password" autoComplete="off" spellCheck=\{false\} value=\{token\}/);
+  assert.doesNotMatch(page, /feishu|wecom|dingtalk|飞书|企业微信|钉钉/);
   assert.doesNotMatch(page, /localStorage|storageSet|sessionStorage/);
   assert.match(page, /电脑关机或程序没开时不会运行/);
   assert.match(page, /只列事实,不给买卖建议/);

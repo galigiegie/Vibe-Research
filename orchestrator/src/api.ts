@@ -22,7 +22,7 @@ import { savedCredential } from "./saved_credentials.ts";
 import { NOFOLLOW_FLAG, restrictPrivateFile } from "./fsutil.ts";
 import { resumeUnifiedTask, runUnifiedTask } from "./task_service.ts";
 import { deepTargetResolverFor } from "./deep_target_registry.ts";
-import { notifyAction, notifyOverview, startScheduler } from "./notify.ts";
+import { migrateRetiredWebhooks, notifyAction, notifyOverview, startScheduler } from "./notify.ts";
 import { runView, runViewAction } from "./views.ts";
 
 
@@ -384,8 +384,11 @@ export function createApiServer(ctx: ServiceContext, opts: { token: string; cook
       }
 
       // ---- 定时提醒与收件箱(notify.ts)----
-      // 写操作同样一律 POST JSON;群机器人地址只回显打码后的样子
-      if (req.method === "GET" && url.pathname === "/notify") return send(res, 200, notifyOverview(ctx));
+      // 写操作同样一律 POST JSON;bot token 只回显打码后的样子
+      if (req.method === "GET" && url.pathname === "/notify") {
+        await migrateRetiredWebhooks(ctx.dataRoot);
+        return send(res, 200, notifyOverview(ctx));
+      }
       if (req.method === "POST" && parts[0] === "notify" && parts.length >= 2 && parts.length <= 3) {
         const b = await readBody(req);
         return send(res, 200, await notifyAction(ctx, parts.slice(1).join("/"), b));
