@@ -107,37 +107,3 @@ def tencent_quotes(codes) -> dict:
 def tencent_quote(code: str) -> dict:
     """单标的(个股 / 指数 / ETF 皆可,可带 sh/sz/bj 前缀)。"""
     return tencent_quotes([code])
-
-
-def ah_premium(code: str, side: str = "A") -> dict:
-    """A / H 两地上市比价:A 股代码(side=A)或港股代码(side=H)→ 东财 F10 查另一边 → 腾讯**一次请求**取 A 股、H 股、港元兑人民币三条报价。
-    premium_pct = (A 股价 ÷ (H 股价 × 港元兑人民币) − 1) × 100,正数 = A 股比 H 股贵。三个原值和各自时间戳都返回,时间不同步(A 股 15:00 收、港股 16:10 收、汇率实时)写在 note。
-    没有另一边 → {"pair": None}(源里查不到对应的 A / H 股,不是 0 溢价)。"""
-    from sources.eastmoney import ah_pair
-    pair = ah_pair(code, side)
-    if not pair:
-        return {"pair": None, "query": str(code), "side": side}
-    a_key, h_key = f"{pair['a_market'].lower()}{pair['a_code']}", f"r_hk{pair['h_code']}"
-    r = http_get(f"https://qt.gtimg.cn/q={a_key},{h_key},whHKDCNY", headers=_HDR, timeout=10, encoding="gbk", ext="txt")
-    r.raise_for_status()
-    lines = {}
-    for line in r.text.strip().split(";"):
-        if "=" in line and '"' in line:
-            lines[line.split("=")[0].strip().replace("v_", "", 1)] = line.split('"')[1].split("~")
-
-    def _num(vals, i):
-        try:
-            v = float(vals[i])
-            return v if v > 0 else None  # 腾讯用 0 / 空表示没有报价
-        except (ValueError, IndexError, TypeError):
-            return None
-
-    a, h, fx = lines.get(a_key) or [], lines.get(h_key) or [], lines.get("whHKDCNY") or []
-    a_price, h_price, rate = _num(a, 3), _num(h, 3), _num(fx, 3)
-    a_amt = _num(a, 37)
-    out = {"pair": pair, "a_price": a_price, "a_time": a[30] if len(a) > 30 else "", "a_traded": a_amt is not None,
-           "h_price": h_price, "h_time": h[30] if len(h) > 30 else "", "hkdcny": rate, "fx_time": fx[5] if len(fx) > 5 else "", "premium_pct": None, "ah_ratio": None}
-    if a_price and h_price and rate:
-        out["ah_ratio"] = round(a_price / (h_price * rate), 4)
-        out["premium_pct"] = round((out["ah_ratio"] - 1) * 100, 2)
-    return out

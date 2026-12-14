@@ -1,4 +1,4 @@
-"""Yahoo Finance 源(B 级:非官方接口,个人研究用):chart K 线与分红拆股事件(美股 / 港股,零 crumb)/ quoteSummary(关键指标 / 分析师预期 / 机构持仓)/ fundamentals-timeseries 财报 / 期权链(美股)/ 新闻搜索。移植自 global-stock-data §2 / §4.3-4.6 / §6.2 / §8.2。
+"""Yahoo Finance 源(B 级:非官方接口,个人研究用):chart K 线与分红拆股事件(美股,零 crumb)/ quoteSummary(关键指标 / 分析师预期 / 机构持仓)/ fundamentals-timeseries 财报 / 期权链(美股)/ 新闻搜索。移植自 global-stock-data §2 / §4.3-4.6 / §6.2 / §8.2。
 crumb 会话与 raw 落盘见 _http.yahoo_*。"""
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from typing import Any, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from common import UA  # noqa: E402
-from sources._http import http_json, norm_hk, record_raw, us_ticker_for, yahoo_get, yahoo_quote_summary, yahoo_session  # noqa: E402
+from sources._http import http_json, record_raw, us_ticker_for, yahoo_get, yahoo_quote_summary, yahoo_session  # noqa: E402
 
 
 def yahoo_symbol(symbol: str, market: str = "US") -> str:
-    if market == "HK":
-        return f"{int(norm_hk(symbol)):04d}.HK"
+    if market != "US":
+        raise ValueError("market 只能是 US")
     return us_ticker_for("yahoo", symbol)   # BRK.B → BRK-B
 
 
@@ -24,7 +24,7 @@ def _raw(d: dict, key: str):
 
 
 def yahoo_kline(symbol: str, market: str = "US", interval: str = "1d", range_: str = "6mo") -> list[dict]:
-    """chart v8(零 crumb):[{date, open, high, low, close, volume}];日期按 UTC 折算(美股 / 港股日线均落在正确交易日)。"""
+    """chart v8(零 crumb):[{date, open, high, low, close, volume}];日期按 UTC 折算(美股日线落在正确交易日)。"""
     sym = yahoo_symbol(symbol, market)
     d = http_json(f"https://query2.finance.yahoo.com/v8/finance/chart/{sym}", params={"interval": interval, "range": range_}, headers={"User-Agent": UA}, timeout=15)
     res = ((d.get("chart") or {}).get("result") or [{}])[0]
@@ -68,7 +68,7 @@ def analyst_estimates(symbol: str, market: str = "US") -> dict:
                     for r in (data.get("recommendationTrend") or {}).get("trend") or []]
     eh = [{"quarter": _raw(h, "quarter") and datetime.fromtimestamp(_raw(h, "quarter"), timezone.utc).strftime("%Y-%m-%d"), "eps_actual": _raw(h, "epsActual"), "eps_estimate": _raw(h, "epsEstimate"), "surprise_pct": _raw(h, "surprisePercent")}
           for h in (data.get("earningsHistory") or {}).get("history") or []]
-    # 报告币种:港股 / 中概常以人民币列报(0700.HK 的 EPS 预期是人民币,不是港元)。earnings.financialCurrency 优先,退到 earningsHistory 行内 currency
+    # 报告币种:中概常以人民币列报(BABA 的 EPS 预期是人民币,不是美元)。earnings.financialCurrency 优先,退到 earningsHistory 行内 currency
     hist_ccy = next((h.get("currency") for h in (data.get("earningsHistory") or {}).get("history") or [] if isinstance(h, dict) and h.get("currency")), None)
     fin_ccy = (data.get("earnings") or {}).get("financialCurrency") or hist_ccy
     return {"eps_trend": eps_trend, "rating_trend": rating_trend, "earnings_history": eh, "financial_currency": fin_ccy}

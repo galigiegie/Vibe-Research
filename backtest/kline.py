@@ -162,7 +162,7 @@ def _yahoo(code: str, market: str, period: str, adjust: str, out_dir: Path) -> D
             notes.append("最后一根是本周期至今的数据，可能还没算进今天")
         notes.append("周线 / 月线按周期第一天标日期")
     if adjust != "qfq":
-        notes.append("港美股只有拆股已调整的价格，复权选项不适用")
+        notes.append("美股只有拆股已调整的价格，复权选项不适用")
     if dropped:
         notes.append(f"有 {dropped} 根缺开高低收或价格不为正，已去掉")
     rows = [{"date": str(pd.Timestamp(ix).date()), **{k: r[k] for k in ("open", "high", "low", "close", "volume")}}
@@ -174,7 +174,7 @@ def _yahoo(code: str, market: str, period: str, adjust: str, out_dir: Path) -> D
 def build(req: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
     raw = req.get("symbol")
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 20:
-        raise KlineError("请给一个代码，如 600519 / AAPL / 00700.HK")
+        raise KlineError("请给一个美股代码，如 AAPL")
     period = req.get("period", "day")
     if period not in PERIODS:
         raise KlineError("period 只能是 day / week / month")
@@ -233,12 +233,11 @@ def build(req: Dict[str, Any], out_dir: Path) -> Dict[str, Any]:
 
 
 CATALOG = {
-    "description": "个股 K 线 + 收盘价均线（5/10/20/60）+ 成交量。A 股走腾讯不复权价再按新浪复权因子等比换算；"
-                   "港美股走 Yahoo（拆股已调整、不含分红）。不支持北交所。只给行情，不给买卖点。",
+    "description": "个股 K 线 + 收盘价均线（5/10/20/60）+ 成交量。美股走 Yahoo（拆股已调整、不含分红）。只给行情，不给买卖点。",
     "parameters": {
-        "symbol": "600519 / 600519.SH / AAPL / 00700.HK",
+        "symbol": "AAPL",
         "period": "day（近 5 年）/ week（近 10 年）/ month（全部）",
-        "adjust": "qfq 前复权 / hfq 后复权 / none 不复权（只对 A 股有效）",
+        "adjust": "qfq / hfq / none（美股价格已经按拆股调整，这三项看到的是同一套价格）",
         "charts": "true 时附整段序列（界面画图用）",
     },
 }

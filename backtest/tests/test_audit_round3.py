@@ -99,8 +99,8 @@ def test_r4_d1_whole_group_quotes_stopped_is_flagged(monkeypatch, tmp_path):
 
 def test_r4_d1_holiday_gap_is_not_flagged(monkeypatch, tmp_path):
     """国庆休市：9 月 30 日之后 10 月 8 日盘中还没有新价格，6 个工作日不算断。"""
-    trades = [tr("600519", "buy", "2026-09-30", shares=100, price=100)]
-    g = only(run(monkeypatch, tmp_path, trades, {"600519.SH": {"2026-09-30": 100}}, "2026-10-08"))
+    trades = [tr("AAPL", "buy", "2026-09-30", shares=100, price=100)]
+    g = only(run(monkeypatch, tmp_path, trades, {"AAPL": {"2026-09-30": 100}}, "2026-10-08"))
     assert g["stale_prices"] == []
 
 

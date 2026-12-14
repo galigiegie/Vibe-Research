@@ -267,7 +267,7 @@ export const FINANCE_SCHEDULE: ScheduleDef = {
   jobs: [
     {
       id: "watch_changes", label: "自选变化", at: "16:15", defaultEnabled: true,
-      description: "自选里每只的当日涨跌(港美股标出行情日)。只列事实。",
+      description: "自选里每只的当日涨跌(标出行情日)。只列事实。",
       run: watchChanges,
     },
     {

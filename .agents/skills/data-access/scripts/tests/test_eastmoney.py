@@ -29,13 +29,6 @@ def test_global_symbol_resolution_falls_back_when_search_returns_no_quotes(monke
     assert calls == ["105.AAPL", "106.AAPL"]
 
 
-def test_hk_short_symbol_resolution_does_not_depend_on_search(monkeypatch):
-    """Issue #26 回归：港股短码直接补足五位，不依赖全球搜索接口。"""
-    eastmoney._GLOBAL_SECID.clear()
-    monkeypatch.setattr(eastmoney, "stock_search", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("不应调用搜索")))
-    assert eastmoney.resolve_global_secid("700", "HK") == (116, "00700")
-
-
 def test_cross_process_eastmoney_lock_serializes_on_this_platform(tmp_path):
     """两个真实 Python 进程同时起跑，临界区不得重叠（Windows 走 msvcrt，Unix 走 flock）。"""
     script = '''

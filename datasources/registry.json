@@ -26,8 +26,7 @@
     {
       "market": [
         "CN",
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "none",
@@ -46,9 +45,7 @@
       "args": {
         "codes": [
           "usDJI",
-          "usIXIC",
-          "hkHSI",
-          "hkHSTECH"
+          "usIXIC"
         ]
       },
       "cache_max_age_sec": 300
@@ -77,8 +74,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "global",
@@ -127,30 +123,7 @@
     },
     {
       "market": [
-        "HK"
-      ],
-      "compliance": "B",
-      "symbol_kind": "hk",
-      "symbol_param": "symbol",
-      "stages": {},
-      "enabled": true,
-      "mapper_module": "mappers_global",
-      "id": "indicators_hk",
-      "title": "技术指标快照(港股,Yahoo 日 K)",
-      "layer": "G3 指标",
-      "source": "calc(yahoo)",
-      "module": "indicators",
-      "function": "indicators_for",
-      "mapper": "indicators_map",
-      "endpoint_label": "indicator_snapshot",
-      "pass_market": true,
-      "computed": true,
-      "notes": "计算型端点:取数层确定性计算(非 calc DAG),信封 extra.computation 记库 / 版本 / 输入 raw / 参数供复算"
-    },
-    {
-      "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "global",
@@ -177,8 +150,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "global",
@@ -205,8 +177,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "global",
@@ -233,8 +204,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "global",
@@ -269,8 +239,7 @@
       "title": "港美股报价 + 基准指数(报价日 / 参考交易日 / 交易时段 / 僵尸报价判定)",
       "layer": "G1 行情",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "tencent",
       "module": "global_research",
@@ -297,8 +266,7 @@
       "title": "港美股关键财务(按公告日过滤;单季 / 年初至今累计 / 全年分清)",
       "layer": "G4 财务",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "eastmoney",
       "module": "global_research",
@@ -330,8 +298,7 @@
       "title": "Yahoo 年度一致预期(当前财年 T / T+1:EPS 均值 / 最低 / 最高 / 分析师数 / 营收)",
       "layer": "G4 财务",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "yahoo",
       "module": "yahoo",
@@ -357,8 +324,7 @@
       "title": "汇率(美元 / 港元兑人民币、美元兑港元)",
       "layer": "G1 行情",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "tencent",
       "module": "global_research",
@@ -384,8 +350,7 @@
       "title": "百度港美股市盈率(TTM)近三年日序列(历史分位用)",
       "layer": "G4 财务",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "baidu",
       "module": "baidu",
@@ -404,8 +369,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "global",
@@ -429,8 +393,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "global",
@@ -454,8 +417,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "global",
@@ -478,8 +440,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "global",
@@ -506,8 +467,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "global",
@@ -865,8 +825,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "raw",
@@ -889,8 +848,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "cn-public",
       "symbol_kind": "none",
@@ -916,8 +874,7 @@
     },
     {
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "compliance": "B",
       "symbol_kind": "raw",
@@ -944,8 +901,7 @@
       "layer": "5 新闻",
       "market": [
         "CN",
-        "US",
-        "HK"
+        "US"
       ],
       "source": "rss(investment-news)",
       "compliance": "rss-public",
@@ -1209,8 +1165,7 @@
       "layer": "18 宏观概率",
       "market": [
         "CN",
-        "US",
-        "HK"
+        "US"
       ],
       "source": "prediction-markets(kalshi+polymarket)",
       "compliance": "public-api-free(api.elections.kalshi.com / gamma-api.polymarket.com,无 key;只读公开行情,不下单不涉资金)",
@@ -1231,63 +1186,11 @@
       "notes": "移植自 simonlin1212/GlobalPercent 的模块分类器与取数形态。只收 6 个核心模块(货币政策 / 宏观经济 / 地缘政治 / 政治选举 / 股指大宗 / AI科技),参考类(加密 / 体育 / 娱乐 / 其他)丢弃;每模块取前 3(排序键 = max(24h 成交量, 未平仓量) —— 月度宏观合约典型是持仓大、当日安静,只看当日量会被冷门合约挤掉)。**近端允许安静、远期必须有 24h 成交量** —— 纯日期窗口会误杀有意义的远期宏观合约(实测「Recession in 2027?」有真实成交却结算在 500 多天后),纯流动性又留不住 2099 年的僵尸盘。⚠️ 这是**市场当前的定价预期,不是事实也不是预测**,概率随时在变、只在 as_of 那一刻成立;低成交量合约噪音极大。⚠️ Kalshi 的成交量字段是 volume_24h_fp / volume_fp(不是 volume_24h),且服务端**忽略 category 查询参数**,只能翻页后本地分类。"
     },
     {
-      "id": "em_southbound_flow",
-      "title": "南向资金每日成交(港股通沪深合计;净买入 / 买入 / 卖出 / 笔数 / 恒指,百万港元)",
-      "layer": "G5 资金",
-      "market": [
-        "HK"
-      ],
-      "source": "eastmoney",
-      "compliance": "cn-public",
-      "stages": {},
-      "enabled": true,
-      "module": "eastmoney",
-      "function": "southbound_daily",
-      "symbol_kind": "none",
-      "mapper_module": "mappers_global",
-      "mapper": "em_southbound_flow_map",
-      "endpoint_label": "datacenter RPT_MUTUAL_DEAL_HISTORY",
-      "args": {
-        "channel": "all",
-        "page_size": 20
-      },
-      "cache_max_age_sec": 3600,
-      "notes": "全市场口径(symbol 记 MARKET);channel=all 合计 / sh 港股通(沪)/ sz 港股通(深);单位与港交所披露核对过,是百万港元"
-    },
-    {
-      "id": "em_southbound_holding",
-      "title": "个股南向持股(港股通持股数 / 市值 / 占已发行港股比例)",
-      "layer": "G5 资金",
-      "market": [
-        "HK"
-      ],
-      "source": "eastmoney",
-      "compliance": "cn-public",
-      "stages": {
-        "risk": "optional"
-      },
-      "enabled": true,
-      "module": "eastmoney",
-      "function": "southbound_holding",
-      "symbol_kind": "hk",
-      "symbol_param": "code",
-      "mapper_module": "mappers_global",
-      "mapper": "em_southbound_holding_map",
-      "endpoint_label": "datacenter RPT_MUTUAL_STOCK_HOLDRANKS",
-      "args": {
-        "page_size": 20
-      },
-      "sample": "00700",
-      "cache_max_age_sec": 3600,
-      "notes": "没有记录 = 不在港股通名单或源未收录,不是 0 持股"
-    },
-    {
       "id": "yahoo_events",
       "title": "Yahoo 分红 / 拆合股历史(近 10 年,每股派息 + 拆股比例)",
       "layer": "G13 公司资料",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "yahoo",
       "compliance": "B",
@@ -1315,8 +1218,7 @@
       "title": "东财港美股公司资料(名称 / 行业 / 上市板块 / 上市日 / 注册地 / 员工 / 简介)",
       "layer": "G13 公司资料",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "eastmoney",
       "compliance": "cn-public",
@@ -1334,54 +1236,6 @@
       "endpoint_label": "datacenter RPT_USF10/HKF10_INFO_ORGPROFILE + SECURITYINFO",
       "sample": "AAPL",
       "notes": "简介 / 主营是源文本,经净化截断(600 字);港股另给已发行港股数、每手股数、是否港股通标的"
-    },
-    {
-      "id": "em_hk_dividend",
-      "title": "东财港股派息历史(方案原文 + 除净日 / 派付日 / 过户日)",
-      "layer": "G13 公司资料",
-      "market": [
-        "HK"
-      ],
-      "source": "eastmoney",
-      "compliance": "cn-public",
-      "stages": {
-        "valuation": "optional"
-      },
-      "enabled": true,
-      "module": "eastmoney",
-      "function": "hk_dividends",
-      "symbol_kind": "hk",
-      "symbol_param": "code",
-      "mapper_module": "mappers_global",
-      "mapper": "hk_dividend_map",
-      "endpoint_label": "datacenter RPT_HKF10_MAIN_DIVBASIC",
-      "args": {
-        "page_size": 20
-      },
-      "sample": "00700",
-      "notes": "港股方案币种不一(港币 / 人民币 / 美元),方案原文不解析成数字"
-    },
-    {
-      "id": "hkex_results_dates",
-      "title": "港股业绩公告日(港交所披露易:末期 / 中期 / 季度业绩,带发布时间)",
-      "layer": "G13 公司资料",
-      "market": [
-        "HK"
-      ],
-      "source": "hkex",
-      "compliance": "S",
-      "stages": {},
-      "enabled": true,
-      "module": "hkex",
-      "function": "hk_results_announcements",
-      "symbol_kind": "hk",
-      "symbol_param": "code",
-      "mapper_module": "mappers_global",
-      "mapper": "results_dates_map",
-      "endpoint_label": "www1.hkexnews.hk/search/titleSearchServlet",
-      "args": {},
-      "sample": "00700",
-      "notes": "零鉴权;披露易存档从 1999 年起;发布时间是香港时间(16:00 收市后发布的,市场反应在下一个交易日);同一份公告挂几个分类只留一次;事件回看读它"
     },
     {
       "id": "us_earnings_8k_dates",
@@ -1437,8 +1291,7 @@
       "title": "百度港美股估值历史(市盈率 TTM / 市净率 / 总市值,近一年日序列)",
       "layer": "G4 财务",
       "market": [
-        "US",
-        "HK"
+        "US"
       ],
       "source": "baidu",
       "compliance": "cn-public",

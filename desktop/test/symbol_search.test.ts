@@ -17,13 +17,13 @@ const item = (query: string, over: Partial<BatchItem> = {}): BatchItem =>
 
 test("parseSearch：只收规范代码和认得的市场，错误原样带出", () => {
   const r = parseSearch({ ok: true, result: { matches: [
-    M("600519", "贵州茅台"), M("00700.HK", "腾讯控股", "HK", "港股"),
+    M("AAPL", "苹果", "US", "美股"), M("00700.HK", "腾讯控股", "HK", "港股"),
     { symbol: "700.HK", name: "写法不规范", market: "HK" },
     { symbol: "600000", name: "市场不认得", market: "JP" },
     "垃圾", null,
   ] } });
   assert.ok(r.ok);
-  assert.deepEqual(r.matches.map((m) => m.symbol), ["600519", "00700.HK"]);
+  assert.deepEqual(r.matches.map((m) => m.symbol), ["AAPL"]);
   assert.deepEqual(parseSearch({ ok: false, error: "名称搜索暂时不通（ConnectionError）" }), { ok: false, error: "名称搜索暂时不通（ConnectionError）" });
   assert.equal(parseSearch({ ok: true, result: {} }).ok, false);
   assert.equal(parseSearch(null).ok, false);
@@ -31,13 +31,13 @@ test("parseSearch：只收规范代码和认得的市场，错误原样带出", 
 
 test("parseBatch：pick 不规范就当没选", () => {
   const r = parseBatch({ ok: true, result: { items: [
-    { query: "茅台", code: null, matches: [M("600519", "贵州茅台")], pick: M("600519", "贵州茅台"), reason: "名称一致" },
+    { query: "苹果", code: null, matches: [M("AAPL", "苹果", "US", "美股")], pick: M("AAPL", "苹果", "US", "美股"), reason: "名称一致" },
     { query: "x", code: "X", matches: [], pick: { symbol: "x", name: "", market: "US" }, reason: "?" },
     7,
   ] } });
   assert.ok(r.ok);
   assert.equal(r.items.length, 2);
-  assert.equal(r.items[0]!.pick?.symbol, "600519");
+  assert.equal(r.items[0]!.pick?.symbol, "AAPL");
   assert.equal(r.items[1]!.pick, null);
   assert.equal(r.items[1]!.code, "X");
   assert.equal(parseBatch({ ok: false, error: "一次最多查 30 个名称" }).ok, false);
@@ -50,8 +50,8 @@ test("splitTokens：分隔符与旧的批量添加一致，并去重", () => {
 
 test("directCode：数字 / 前后缀 / 带股份类别的直接认；纯字母、中文、北交所老代码要搜", () => {
   const cases: [string, string | null][] = [
-    ["600519", "600519"], ["sh600519", "600519"], ["00700.HK", "00700.HK"], ["700", "00700.HK"], ["hk700", "00700.HK"],
-    ["us:aapl", "AAPL"], ["usAAPL", "AAPL"], ["BRK.B", "BRK.B"], ["brk-b", "BRK.B"], ["920047", "920047"],
+    ["600519", null], ["00700.HK", null], ["700", null], ["hk700", null], ["920047", null],
+    ["us:aapl", "AAPL"], ["usAAPL", "AAPL"], ["BRK.B", "BRK.B"], ["brk-b", "BRK.B"],
     ["AAPL", null], ["gzmt", null], ["茅台", null], ["腾讯控股", null],
     ["430047", null], ["bj430047", null], ["830799.BJ", null], ["872925", null],
     ["1234567", null],
@@ -64,14 +64,14 @@ test("代码规范化与 Python 的 normalize_code 同一张表", () => {
   const py = readFileSync(new URL("../../backtest/tests/test_symbol_search.py", import.meta.url), "utf8");
   const block = py.slice(py.indexOf("NORMALIZE = ["), py.indexOf("]\n", py.indexOf("NORMALIZE = [")));
   const rows = [...block.matchAll(/\("([^"]*)", (?:"([^"]*)"|None)\)/g)].map((m) => [m[1]!, m[2] ?? null] as const);
-  assert.ok(rows.length >= 18, `只读到 ${rows.length} 条`);
+  assert.ok(rows.length >= 16, `只读到 ${rows.length} 条`);
   for (const [text, want] of rows) assert.equal(normalizeMarketSymbol(text), want, text);
 });
 
 test("planBatch：代码本地加、其余去搜、超出 30 个退回、太长的跳过", () => {
   const p = planBatch("600519 茅台 AAPL 600519 sh600519 430047 " + "很".repeat(31));
-  assert.deepEqual(p.direct, ["600519"]);
-  assert.deepEqual(p.search, ["茅台", "AAPL", "430047"]);
+  assert.deepEqual(p.direct, ["SH600519"]);
+  assert.deepEqual(p.search, ["600519", "茅台", "AAPL", "430047"]);
   assert.deepEqual(p.skipped, ["很".repeat(31)]);
   assert.deepEqual(p.rest, []);
 
@@ -101,8 +101,8 @@ test("按代码加只在一个候选都没搜到时给，避免把拼音当美�
   assert.equal(codeFallback(item("zzzqqq", { code: "ZZZQQQ" })), "ZZZQQQ");
   assert.equal(codeFallback(item("ndsd", { code: "NDSD", matches: [M("300750", "宁德时代", "CN", "创业板")] })), null);
   assert.equal(codeFallback(item("茅台")), null);
-  const off = offlineItems(["AAPL", "茅台", "430047"], "名称搜索不通");
-  assert.deepEqual(off.map(codeFallback), ["AAPL", null, "430047"]);
+  const off = offlineItems(["AAPL", "茅台", "BRK.B"], "名称搜索不通");
+  assert.deepEqual(off.map(codeFallback), ["AAPL", null, "BRK.B"]);
   assert.ok(off.every((o) => o.reason === "名称搜索不通" && o.pick === null));
 });
 
@@ -123,8 +123,9 @@ test("输入代码的页面都接上了同一个搜索框", () => {
   assert.match(research, /onEnter=\{\(\) => choose\(symbol\)\}/, "回车 = 看这只（规范代码），不开始研究");
   // 港美股:查不到公司名不开跑;手敲的字母代码先报公司名、再按一次才开始(md / ba 这类拼音也是真实美股代码)
   const gate = research.slice(research.indexOf("const start = async"), research.indexOf("backend.startResearch("));
-  assert.match(gate, /if \(market !== "CN"\) \{[\s\S]*?if \(!name\) \{ setErr\([\s\S]*?return; \}/);
-  assert.match(gate, /if \(pickedCode\.current !== code && pending\?\.code !== code\) \{[\s\S]*?setConfirm\([\s\S]*?return;/);
+  assert.match(gate, /if \(market !== "US"\)/);
+  assert.match(gate, /if \(!name\) \{ setErr\(/);
+  assert.match(gate, /if \(pickedCode\.current !== code && pending\?\.code !== code\) \{[\s\S]*?setConfirm\(/);
   assert.match(research, /onPick=\{\(m\) => \{ pickedCode\.current = normalizeMarketSymbol\(m\.symbol\); choose\(m\.symbol\); \}\}/);
   assert.match(research, /onChange=\{\(v\) => \{ setSymbol\(v\); setConfirm\(null\); \}\}/, "改了代码,上一次的确认作废");
   // 多空辩论 10-09 起是研究工具下单独一页：页面上一个只认 A 股的搜索框（跑的途中锁住），
@@ -132,12 +133,11 @@ test("输入代码的页面都接上了同一个搜索框", () => {
   const debatePage = debate.slice(debate.indexOf("export function DebatePage"), debate.indexOf("export function Debate("));
   assert.equal((debatePage.match(/<SymbolSearch/g) ?? []).length, 1);
   const debateBox = debatePage.slice(debatePage.indexOf("<SymbolSearch"), debatePage.indexOf("/>", debatePage.indexOf("<SymbolSearch")));
-  assert.match(debateBox, /markets=\{\["US", "HK"\]\}/);
+  assert.match(debateBox, /markets=\{\["US"\]\}/);
   assert.match(debateBox, /disabled=\{busy\}/, "辩论跑的途中不让换股票");
   assert.doesNotMatch(debate.slice(debate.indexOf("export function Debate(")), /<SymbolSearch/);
-  assert.match(debate, /if \(\/\^\\d\{6\}\$\/\.test\(c\) \|\| !c\) \{ setError\(/, "开始前拒绝 A 股 6 位代码");
-  assert.match(debate, /<button onClick=\{start\} disabled=\{!canStart\}/);
-  assert.match(debate, /多空辩论目前做美股和港股。\{code\} 是 A 股/);
+  assert.match(debate, /marketOfSymbol\(c\) !== "US"/);
+  assert.match(debate, /多空辩论目前做美股/);
   assert.match(debate, /setRunCode\(c\);/, "跑到一半换股票，显示的仍是开始时那只");
   assert.doesNotMatch(research, /<Debate\b/, "个股深挖不再内嵌辩论");
   assert.match(research, /<Link to=\{`\/debate\?symbol=\$\{encodeURIComponent\(chartSymbol\)\}`\}/, "页头按钮带着这只去多空辩论");
@@ -184,9 +184,9 @@ test("个股页换股票：上一只的报错、已结束的研究、跑完的�
 });
 
 test("候选只认当前输入：改了词还没搜回来时，回车不能选中上一个词的结果", () => {
-  const r = { query: "茅台", matches: [M("600519", "贵州茅台")] };
-  assert.deepEqual(liveMatches(r, " 茅台 ").map((m) => m.symbol), ["600519"]);
-  assert.deepEqual(liveMatches({ query: "gzmt", matches: [M("600519", "贵州茅台")] }, "GZMT").length, 1, "大小写不算换词");
+  const r = { query: "苹果", matches: [M("AAPL", "苹果", "US", "美股")] };
+  assert.deepEqual(liveMatches(r, " 苹果 ").map((m) => m.symbol), ["AAPL"]);
+  assert.deepEqual(liveMatches({ query: "aapl", matches: [M("AAPL", "苹果", "US", "美股")] }, "AAPL").length, 1, "大小写不算换词");
   assert.deepEqual(liveMatches(r, "000858"), []);
   assert.deepEqual(liveMatches(r, "茅"), []);
   assert.deepEqual(liveMatches(null, "茅台"), []);

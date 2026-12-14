@@ -68,17 +68,17 @@ from backtest.loader import VibeLoader, LoaderError, SymbolProvenance
 
 mode = {mode!r}
 def fetch_one(self, code, start, end):
-    if mode == "failed" or (mode == "mixed" and code == "600519.SH"):
+    if mode == "failed" or (mode == "mixed" and code == "AAPL"):
         raise LoaderError("测试取数端点超时")
     index = pd.date_range("2021-01-04", periods=0 if mode == "empty" else 400 if mode == "mixed" else 600, freq="B")
     frame = pd.DataFrame({{"open": 10., "high": 10., "low": 10., "close": 10., "volume": 10.}}, index=index)
-    return frame, SymbolProvenance(code=code, market="a_share", endpoint="synthetic", rows=len(frame))
+    return frame, SymbolProvenance(code=code, market="us_equity", endpoint="synthetic", rows=len(frame))
 
 class BadSignal:
     def generate(self, data):
         if mode == "bad_signal_map":
             return None
-        return {{"600519.SH": [1.]}} if mode == "bad_signal" else {{}}
+        return {{"AAPL": [1.]}} if mode == "bad_signal" else {{}}
 
 def run_in_test(plan, strategy, **kwargs):
     return run_module.run(plan, strategy, run_dir=Path({str(tmp_path)!r}))
@@ -88,10 +88,10 @@ with patch.object(VibeLoader, "_fetch_one", fetch_one), patch.object(cli, "run",
         cli.BUILTIN["synthetic"] = BadSignal
     cli.main()
 '''
-    request = {"codes": ["600519.SH"], "start": "2021-01-01", "end": "2025-12-31", "style": "long",
+    request = {"codes": ["AAPL"], "start": "2021-01-01", "end": "2025-12-31", "style": "long",
                "strategy": "synthetic" if mode in ("bad_signal", "bad_signal_map", "no_signal") else "buy_and_hold"}
     if mode == "mixed":
-        request["codes"].append("300308.SZ")
+        request["codes"].append("MSFT")
     result = subprocess.run([sys.executable, "-c", code], cwd=REPO,
                             input=json.dumps(request).encode(), capture_output=True,
                             env={**os.environ, "PYTHONIOENCODING": "gbk"}, timeout=30, check=False)
@@ -100,7 +100,7 @@ with patch.object(VibeLoader, "_fetch_one", fetch_one), patch.object(cli, "run",
     assert payload["ok"] is False and "refused" not in payload
     assert reason in payload["error"]
     if mode in ("failed", "empty"):
-        assert "600519.SH" in payload["error"]
+        assert "AAPL" in payload["error"]
     if mode == "mixed":
-        assert "600519.SH" in payload["error"] and "400 根" in payload["error"]
+        assert "AAPL" in payload["error"] and "400 根" in payload["error"]
     assert not list(tmp_path.glob("metrics*.json")), "错误时不能留下成功指标"

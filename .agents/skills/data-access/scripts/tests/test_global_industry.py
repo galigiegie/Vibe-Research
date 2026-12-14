@@ -13,12 +13,6 @@ def _fake(monkeypatch, rows, seen):
 
 def test_global_industry_reads_industry_and_gics_path(monkeypatch):
     seen: list = []
-    _fake(monkeypatch, [{"SECUCODE": "00700.HK", "BELONG_INDUSTRY": "软件服务", "INDUSTRY_TYPE": "通讯服务-媒体与娱乐-互动媒体与服务-互动媒体与服务",
-                         "ORG_PROFILE": "很长的简介"}], seen)
-    got = eastmoney.global_industry("00700", "HK")
-    assert seen == [("RPT_HKF10_INFO_ORGPROFILE", '(SECUCODE="00700.HK")')]
-    assert got == {"secucode": "00700.HK", "industry": "软件服务", "gics_path": "通讯服务-媒体与娱乐-互动媒体与服务-互动媒体与服务"}
-    seen.clear()
     _fake(monkeypatch, [{"SECUCODE": "AAPL.O", "BELONG_INDUSTRY": "电脑硬件、储存设备及电脑周边", "INDUSTRY_TYPE": ""}], seen)
     assert eastmoney.global_industry("AAPL", "US") == {"secucode": "AAPL.O", "industry": "电脑硬件、储存设备及电脑周边", "gics_path": None}
     assert seen[0][0] == "RPT_USF10_INFO_ORGPROFILE"

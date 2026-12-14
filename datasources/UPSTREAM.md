@@ -20,6 +20,8 @@
 
 ## ⑤ 产品自己接的端点(不来自上游,v2.1.0)
 
+2026-12 起注册表只保留美股和全球产业 / 宏观。下面点名的港股端点（`em_southbound_flow` `em_southbound_holding` `em_hk_dividend` `ah_premium_a` `ah_premium_h` `hkex_results_dates`，以及报价里的港股分支）已从注册表删除，对账时不要按这份历史清单重新登记。
+
 这些端点是本产品直接对接公开接口写的,**上游没有对应代码**,对上游账时跳过:
 `em_southbound_flow` `em_southbound_holding` `em_hk_dividend` `em_global_profile` `em_top10_holders` `em_top10_free_holders`
 `em_main_business` `em_suspensions`(东财数据中心)、`ah_premium_a` / `ah_premium_h`(东财 F10 查对应股票 + 腾讯报价)、

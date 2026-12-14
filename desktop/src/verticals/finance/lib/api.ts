@@ -703,7 +703,6 @@ async function importTradesTo(rows: Record<string, unknown>[], method: CostMetho
 /* ---------- 指数（每日复盘、首页顶上那一条共用） ---------- */
 const GLOBAL_INDEX_SPECS = [
   ["usDJI", "道琼斯", "美股"], ["usIXIC", "纳斯达克综合", "美股"],
-  ["hkHSI", "恒生指数", "港股"], ["hkHSTECH", "恒生科技", "港股"],
 ] as const;
 
 function globalIndexRows(e: Envelope): GlobalIndex[] {
@@ -728,7 +727,7 @@ export const api = {
   announcements: announcementsOf,
   news: newsOf,
 
-  /** 首页顶上那一条：美股道指纳指 + 港股恒生与恒生科技 */
+  /** 首页顶上那一条：道指和纳斯达克 */
   marketStrip: async (refresh = false): Promise<{ global: GlobalIndex[] }> => {
     const global = globalIndexRows(await env("tx_quotes_batch", { args: { codes: GLOBAL_INDEX_SPECS.map(([key]) => key) }, refresh }));
     if (!global.some((r) => r.price !== null)) throw new Error("指数未取得可用数据，请稍后刷新；不代表市场没有变化。");

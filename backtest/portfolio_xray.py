@@ -39,7 +39,7 @@ MAX_POSITIONS = 60
 FETCH_WORKERS = 4
 
 #: 市场 → (币种, 页面上的名字)。分组顺序也按这个来
-GROUPS = {"a_share": ("CNY", "A 股 · 人民币"), "hk_equity": ("HKD", "港股 · 港元"), "us_equity": ("USD", "美股 · 美元")}
+GROUPS = {"us_equity": ("USD", "美股 · 美元")}
 
 #: 申万 2021 版一级行业。2026-10-08 对照申万研究所官方代码表
 #: https://www.swsresearch.com/swindex/pdf/SwClass2021/SwClassCode_2021.xls 逐条核对（31 个）
@@ -83,7 +83,7 @@ def _parse(req: Dict[str, Any], what: str = "体检") -> Tuple[Dict[str, List[Di
         raw, name = p.get("symbol"), p.get("name")
         name = name.strip()[:40] if isinstance(name, str) else ""
         if not isinstance(raw, str) or not raw.strip() or len(raw) > 20:
-            raise XrayError("每只持仓都要有代码，如 600519 / AAPL / 00700.HK")
+            raise XrayError("每只持仓都要有代码，如 AAPL")
         try:
             code = canonical_code(raw)
             market = market_of(code)
@@ -315,7 +315,7 @@ def _group(market: str, positions: List[Dict[str, Any]], out_dir: Path) -> Dict[
         if raw:
             notes.append(f"{'、'.join(raw)} 没有复权因子，用的是不复权价，除权除息日会多出一个跌幅")
     else:
-        notes.append("港美股价格只做了拆股调整、没有含分红，除息日会多出一个小跌幅")
+        notes.append("美股价格只做了拆股调整、没有含分红，除息日会多出一个小跌幅")
     return result
 
 

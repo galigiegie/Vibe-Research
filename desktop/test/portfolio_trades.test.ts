@@ -8,7 +8,7 @@ import {
   type HoldingsView, type MigrationResult, type Trade, type TradeForm,
 } from "../src/verticals/finance/lib/holdings.ts";
 
-const form = (patch: Partial<TradeForm>): TradeForm => ({ ...emptyTradeForm(), symbol: "600519", date: "2026-09-01", ...patch });
+const form = (patch: Partial<TradeForm>): TradeForm => ({ ...emptyTradeForm(), symbol: "AAPL", date: "2026-09-01", ...patch });
 
 test("「记一笔 / 导入」默认开不开只在第一次拿到数据时定：记下第一笔、导入完成后不自己收起", () => {
   const page = fs.readFileSync(new URL("../src/verticals/finance/pages/Portfolio.tsx", import.meta.url), "utf8");
@@ -20,11 +20,11 @@ test("「记一笔 / 导入」默认开不开只在第一次拿到数据时定�
 
 test("记一笔:每类只交自己的字段;不对的写原因,空着不当 0", () => {
   assert.deepEqual(tradeRecord(form({ type: "buy", shares: "100", price: "12.5", fee: "5", amount: "999", ratio: "2", name: " 贵州茅台 ", note: " 看中报 " })),
-    { record: { symbol: "600519", type: "buy", date: "2026-09-01", shares: 100, price: 12.5, fee: 5, name: "贵州茅台", note: "看中报" } });
-  assert.deepEqual(tradeRecord(form({ type: "sell", shares: "100", price: "13" })), { record: { symbol: "600519", type: "sell", date: "2026-09-01", shares: 100, price: 13 } }, "费用没填就不写,不写成 0");
+    { record: { symbol: "AAPL", type: "buy", date: "2026-09-01", shares: 100, price: 12.5, fee: 5, name: "贵州茅台", note: "看中报" } });
+  assert.deepEqual(tradeRecord(form({ type: "sell", shares: "100", price: "13" })), { record: { symbol: "AAPL", type: "sell", date: "2026-09-01", shares: 100, price: 13 } }, "费用没填就不写,不写成 0");
   assert.deepEqual(tradeRecord(form({ type: "opening", symbol: "aapl", shares: "10", price: "-3.2" })), { record: { symbol: "AAPL", type: "opening", date: "2026-09-01", shares: 10, price: -3.2 } }, "期初成本可以是负数");
-  assert.deepEqual(tradeRecord(form({ type: "dividend", amount: "320", shares: "100" })), { record: { symbol: "600519", type: "dividend", date: "2026-09-01", amount: 320 } });
-  assert.deepEqual(tradeRecord(form({ type: "split", symbol: "700", ratio: "1.5" })), { record: { symbol: "00700.HK", type: "split", date: "2026-09-01", ratio: 1.5 } });
+  assert.deepEqual(tradeRecord(form({ type: "dividend", amount: "320", shares: "100" })), { record: { symbol: "AAPL", type: "dividend", date: "2026-09-01", amount: 320 } });
+  assert.deepEqual(tradeRecord(form({ type: "split", symbol: "brk.b", ratio: "1.5" })), { record: { symbol: "BRK.B", type: "split", date: "2026-09-01", ratio: 1.5 } });
   const bad: [Partial<TradeForm>, RegExp][] = [
     [{ symbol: "" }, /代码/],
     [{ date: "2026-02-30" }, /有效日期/],
@@ -86,9 +86,9 @@ function stub(views: { first: HoldingsView; after?: HoldingsView; migration?: Mi
   backend.fetch = async (endpoint, opts) => {
     calls.push(["fetch", endpoint, opts]);
     if (endpoint === "tx_quotes_batch") return { cached: false, fetched_at: "t", envelope: { evidence: [
-      { record_key: "600519", field: "price", value: 12, period: "2026-09-01" },
-      { record_key: "600519", field: "security_name", value: "行情名", period: "2026-09-01" },
-      { record_key: "hk00700", field: "price", value: 400, period: "2026-09-01" },
+      { record_key: "usAAPL", field: "price", value: 12, period: "2026-09-01" },
+      { record_key: "usAAPL", field: "security_name", value: "行情名", period: "2026-09-01" },
+      { record_key: "usMSFT", field: "price", value: 400, period: "2026-09-01" },
     ] } } as unknown as FetchResult;
     if (endpoint === "fx_rates" && fxEvidence) return { cached: false, fetched_at: "2026-09-01T08:00:00Z", envelope: { evidence: fxEvidence } } as unknown as FetchResult;
     throw new Error(`不该取 ${endpoint}`);
@@ -100,18 +100,18 @@ function stub(views: { first: HoldingsView; after?: HoldingsView; migration?: Mi
 }
 
 test("持仓页数据:有旧记录先迁移;缺行情的不进合计;按币种分开,人民币合计缺汇率就不给", async () => {
-  const migration: MigrationResult = { backup: "ledger/持仓迁移备份-2026-09-01", migrated: [{ position_id: "p1", trade_id: "t1", symbol: "600519" }], removed_stale: [], failed: [] };
+  const migration: MigrationResult = { backup: "ledger/持仓迁移备份-2026-09-01", migrated: [{ position_id: "p1", trade_id: "t1", symbol: "AAPL" }], removed_stale: [], failed: [] };
   const after = viewOf({
     holdings: [
-      holding("600519", "", 100, 1000, { realized_pnl: 50, dividends: 8 }),
-      holding("00700.HK", "腾讯控股", 10, 4200),
-      holding("AAPL", "苹果", 5, 900, { realized_pnl: -20 }),
+      holding("AAPL", "", 100, 1000, { realized_pnl: 50, dividends: 8 }),
+      holding("MSFT", "微软", 10, 4200),
+      holding("NVDA", "英伟达", 5, 900, { realized_pnl: -20 }),
     ],
-    closed: [{ symbol: "MSFT", name: "微软", realized_pnl: 30, dividends: 2, fees: 1, last_date: "2026-08-01" }],
+    closed: [{ symbol: "IBM", name: "IBM", realized_pnl: 30, dividends: 2, fees: 1, last_date: "2026-08-01" }],
   });
   const s = stub({ first: viewOf({ migration_pending: 1 }), after, migration }, [{ field: "fx_usd_cny", value: 7, period: "2026-09-01" }], [
-    { id: "c1", symbol: "600519", name: "茅台", price: 1200, shares: 1, cost: 1000, closed_at: "2026-08-01" },
-    { id: "damaged", symbol: "600519", price: null, shares: 1, cost: 0, closed_at: "2026-08-01" },
+    { id: "c1", symbol: "AAPL", name: "苹果", price: 1200, shares: 1, cost: 1000, closed_at: "2026-08-01" },
+    { id: "damaged", symbol: "AAPL", price: null, shares: 1, cost: 0, closed_at: "2026-08-01" },
   ]);
   try {
     const d = await api.portfolio("fifo");
@@ -126,49 +126,48 @@ test("持仓页数据:有旧记录先迁移;缺行情的不进合计;按币种�
     assert.equal(tc!.pnl, -200);
     assert.equal(ap!.price, null, "拉不到行情是 null,不是成本也不是 0");
     assert.equal(ap!.pnl, null);
-    assert.deepEqual(d.totals.map((t) => [t.currency, t.market_value, t.cost]), [["CNY", 1200, 1000], ["HKD", 4000, 4200]], "没行情的 AAPL 不进合计");
-    assert.deepEqual(d.cny, { missing: ["HKD"] }, "缺港元汇率就不给人民币合计");
-    assert.deepEqual(d.realized_totals, [{ currency: "CNY", pnl: 50, dividends: 8 }, { currency: "HKD", pnl: 0, dividends: 0 }, { currency: "USD", pnl: 10, dividends: 2 }],
-      "持有中和已卖光的已实现按币种相加;流水算出来的 0 是真 0,照样列");
-    assert.deepEqual(d.closed.map((c) => [c.code, c.currency, c.realized_pnl]), [["MSFT", "USD", 30]]);
+    assert.deepEqual(d.totals.map((t) => [t.currency, t.market_value, t.cost]), [["USD", 5200, 5200]], "没行情的 NVDA 不进合计");
+    assert.equal(d.cny && "market_value" in d.cny ? d.cny.market_value : null, 36400);
+    assert.deepEqual(d.realized_totals, [{ currency: "USD", pnl: 60, dividends: 10 }]);
+    assert.deepEqual(d.closed.map((c) => [c.code, c.currency, c.realized_pnl]), [["IBM", "USD", 30]]);
     assert.deepEqual(d.legacy_closed.map((c) => [c.id, c.pnl]), [["c1", 200]]);
     assert.equal(d.legacy_closed_invalid, 1, "格式不对的旧清仓记录只计数,不删");
-    assert.deepEqual(d.legacy_realized_totals, [{ currency: "CNY", pnl: 200 }], "旧清仓单独汇总,不并进流水的已实现");
+    assert.deepEqual(d.legacy_realized_totals, [{ currency: "USD", pnl: 200 }], "旧清仓单独汇总,不并进流水的已实现");
     assert.deepEqual(d.unquoted, [{ currency: "USD", count: 1 }], "没取到行情的按币种计数,页面据此说明合计里少了几只");
     assert.equal(d.migration_error, null);
   } finally { s.restore(); }
 });
 
 test("持仓页数据:自动迁移失败不让整页空白,照常显示已有流水并带上原因", async () => {
-  const first = viewOf({ migration_pending: 2, holdings: [holding("600519", "茅台", 100, 1000)] });
+  const first = viewOf({ migration_pending: 2, holdings: [holding("AAPL", "苹果", 100, 1000)] });
   const s = stub({ first }, null);
   backend.holdingsAct = async () => { throw new ApiError("台账文件被占用", 500); };
   try {
     const d = await api.portfolio("fifo");
     assert.equal(d.migration, null);
     assert.equal(d.migration_error, "台账文件被占用");
-    assert.deepEqual(d.holdings.map((h) => [h.code, h.market_value]), [["600519", 1200]], "已有流水照常算");
+    assert.deepEqual(d.holdings.map((h) => [h.code, h.market_value]), [["AAPL", 1200]], "已有流水照常算");
     assert.deepEqual(d.unquoted, []);
   } finally { s.restore(); }
 });
 
-test("持仓页数据:汇率都有才折人民币;只有 A 股不取汇率", async () => {
-  const both = viewOf({ holdings: [holding("600519", "茅台", 100, 1000), holding("00700.HK", "腾讯控股", 10, 4200)] });
-  let s = stub({ first: both }, [{ field: "fx_hkd_cny", value: 0.9, period: "2026-09-01" }]);
+test("持仓页数据:美元持仓折人民币要有美元汇率，行情按 us 前缀去取", async () => {
+  const both = viewOf({ holdings: [holding("AAPL", "苹果", 100, 1000), holding("MSFT", "微软", 10, 4200)] });
+  let s = stub({ first: both }, [{ field: "fx_usd_cny", value: 7, period: "2026-09-01" }]);
   try {
     const d = await api.refreshPortfolio();
     assert.ok(d.cny && !("missing" in d.cny));
-    assert.equal(d.cny.market_value, 1200 + 4000 * 0.9);
-    assert.equal(d.cny.cost, 1000 + 4200 * 0.9);
+    assert.equal(d.cny.market_value, (1200 + 4000) * 7);
+    assert.equal(d.cny.cost, (1000 + 4200) * 7);
     assert.equal(d.cny.fx.date, "2026-09-01");
     assert.equal(s.calls.filter((c) => (c as unknown[])[0] === "act").length, 0, "没有待迁移就不调写动作");
-    assert.deepEqual(s.calls.find((c) => (c as unknown[])[1] === "tx_quotes_batch"), ["fetch", "tx_quotes_batch", { args: { codes: ["600519", "hk00700"] }, refresh: true }]);
+    assert.deepEqual(s.calls.find((c) => (c as unknown[])[1] === "tx_quotes_batch"), ["fetch", "tx_quotes_batch", { args: { codes: ["usAAPL", "usMSFT"] }, refresh: true }]);
   } finally { s.restore(); }
-  s = stub({ first: viewOf({ holdings: [holding("600519", "茅台", 100, 1000)] }) }, null);
+  s = stub({ first: viewOf({ holdings: [holding("AAPL", "苹果", 100, 1000)] }) }, null);
   try {
     const d = await api.portfolio();
-    assert.equal(d.cny, null, "只有人民币就不另给一行");
-    assert.ok(!s.calls.some((c) => (c as unknown[])[1] === "fx_rates"));
+    assert.deepEqual(d.cny, { missing: ["USD"] });
+    assert.ok(s.calls.some((c) => (c as unknown[])[1] === "fx_rates"));
   } finally { s.restore(); }
 });
 
@@ -178,7 +177,7 @@ test("记一笔 / 删流水 / 处理旧记录 / 删旧清仓都走对的台账�
     await assert.rejects(api.addTrade(form({ type: "buy", shares: "", price: "1" }), "fifo"), (e) => e instanceof ApiError && /数量/.test(e.message));
     assert.ok(!s.calls.some((c) => (c as unknown[])[0] === "save"), "表单不对不写台账");
     await api.addTrade(form({ type: "dividend", amount: "50" }), "fifo");
-    assert.deepEqual(s.calls.find((c) => (c as unknown[])[0] === "save"), ["save", "trade", { symbol: "600519", type: "dividend", date: "2026-09-01", amount: 50 }]);
+    assert.deepEqual(s.calls.find((c) => (c as unknown[])[0] === "save"), ["save", "trade", { symbol: "AAPL", type: "dividend", date: "2026-09-01", amount: 50 }]);
     await api.removeTrade("t9", "fifo");
     await api.removeClosed("c1", "fifo");
     const dels = s.calls.filter((c) => (c as unknown[])[0] === "delete");
@@ -248,15 +247,10 @@ test("删清仓记录要按两次（第四轮审计 C5）", () => {
   assert.match(page, /confirmDel === `closed:\$\{c\.id\}` \? "再按一次删除"/);
 });
 
-test("B 股（900、200 开头）记一笔就拦下，和后端重放同一句话（第四轮审计 C1）", () => {
-  for (const symbol of ["900901", "sh900901", "200002"]) {
+test("不是美股代码的记一笔就拦下", () => {
+  for (const symbol of ["900901", "600519", "00700.HK", "200002"]) {
     const r = tradeRecord(form({ type: "buy", symbol, shares: "100", price: "1" }));
-    assert.ok("error" in r && r.error.startsWith("B 股"), symbol);
+    assert.ok("error" in r && /美股代码/.test(r.error), symbol);
   }
-  assert.ok("record" in tradeRecord(form({ type: "buy", symbol: "600900", shares: "100", price: "1" })), "600900 是沪市主板，不是 B 股");
-  assert.ok("record" in tradeRecord(form({ type: "buy", symbol: "002000", shares: "100", price: "1" })));
-  const ts = fs.readFileSync(new URL("../../orchestrator/src/finance/holdings.ts", import.meta.url), "utf8");
-  const msg = /B_SHARE_UNSUPPORTED = "([^"]+)"/.exec(ts)?.[1];
-  const r = tradeRecord(form({ type: "buy", symbol: "900901", shares: "100", price: "1" }));
-  assert.equal("error" in r ? r.error : "", msg);
+  assert.ok("record" in tradeRecord(form({ type: "buy", symbol: "AAPL", shares: "100", price: "1" })));
 });

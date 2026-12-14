@@ -12,12 +12,10 @@ import {
   BATCH_SEARCH_MAX, codeFallback, collectPicks, matchTag, offlineItems, parseBatch, planBatch, type BatchItem,
 } from "@/lib/symbolSearch";
 import { useLiveQuotes, isTradingHours } from "@/hooks/useLiveQuotes";
-import { AbnormalCard } from "@/components/AbnormalCard";
 import { KlineCard } from "@/components/KlineCard";
 import { SortTh } from "@/components/ui/SortTh";
 import { useTableSort } from "@/hooks/useTableSort";
 import { currencyRank, sortRows, type SortDir, type SortValue } from "@/lib/tableSort";
-import { abnormalContext, type AbnormalResult } from "@/lib/abnormal";
 import { cn } from "@/lib/utils";
 
 // A 股红涨绿跌（与整个看板一致）。
@@ -83,7 +81,6 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
   useEffect(() => () => ctl.current?.abort(), []);
   // 实时行情默认**关闭**——开着会持续请求，让用户自己决定要不要开。
   const [live, setLive] = useState(loadLive);
-  const [abnormal, setAbnormal] = useState<AbnormalResult | null>(null);
 
   const { quotes, loading, updatedAt, polling, error, settled, refresh } = useLiveQuotes(codes, live);
 
@@ -190,10 +187,9 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
                 ? `${q.name}(${c},${q.currency}) 现价${q.price ?? "未取到"} ${pct(q.change_pct)} PE(TTM)${q.pe_ttm ?? "—"} 换手${q.turnover_pct ?? "—"}%`
                 : `${c}（行情未取到）`;
             })
-            .join("\n") +
-          (abnormalContext(abnormal) ? `\n\n${abnormalContext(abnormal)}` : "")
+            .join("\n")
         : "还没有自选股。",
-    [codes, quotes, abnormal],
+    [codes, quotes],
   );
 
   useAiPage({
@@ -240,7 +236,7 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
 
       <GlassCard className="mb-4">
         <label className="mb-1.5 block text-xs text-muted-foreground">
-          批量添加 —— 代码、中文名、拼音首字母都行，支持 A 股、港股、美股（逗号 / 空格 / 换行分隔）
+          批量添加 —— 代码、中文名、拼音首字母都行，目前收美股（逗号 / 空格 / 换行分隔）
         </label>
         <div className="flex gap-2">
           <textarea
@@ -399,8 +395,6 @@ export function Watchlist({ tabs }: { tabs?: ReactNode } = {}) {
           action={<Link to={`/research?symbol=${encodeURIComponent(current)}`} title="在个股页看财报、事件回看和研究"
             className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-primary hover:underline">个股页<ArrowRight className="h-3.5 w-3.5" /></Link>} />
       )}
-
-      <AbnormalCard codes={codes} onData={setAbnormal} />
 
       <Disclaimer />
     </div>

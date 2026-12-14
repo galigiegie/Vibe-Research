@@ -23,7 +23,7 @@ function pct(v: number | null): string {
 }
 
 /**
- * 每日复盘:美股、港股指数和宏观概率。A 股涨跌面、涨停分档和龙虎榜不再出现在这一页。
+ * 每日复盘:美股指数和宏观概率。
  */
 export function DailyReview() {
   const [globalIdx, setGlobalIdx] = useState<GlobalIndex[] | null>(null);
@@ -107,7 +107,7 @@ export function DailyReview() {
     <div>
       <PageHeader
         title="每日复盘"
-        subtitle="美股与港股指数,加上宏观事件的市场定价。数字是公开行情的整理,不预测涨跌。"
+        subtitle="美股指数,加上宏观事件的市场定价。数字是公开行情的整理,不预测涨跌。"
         actions={
           <button onClick={() => void loadPage(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs hover:bg-muted/40">
             <RefreshCw className="h-3.5 w-3.5" /> 刷新
@@ -115,7 +115,7 @@ export function DailyReview() {
         }
       />
       <GlassCard className="mb-4">
-        <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Globe className="h-4 w-4 text-primary" /> 美股与港股指数</h2>
+        <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Globe className="h-4 w-4 text-primary" /> 美股指数</h2>
         {globalErr && <p className="text-sm text-warning">{globalErr}</p>}
         {!globalErr && !globalDone && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> 正在取指数…</p>}
         {globalIdx && (

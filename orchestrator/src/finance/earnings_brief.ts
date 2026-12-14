@@ -198,7 +198,7 @@ const rawRefOf = (r: FetchResult | null, prefix = "raw/") => evsOf(r).map((e) =>
 export async function earningsBrief(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<EarningsBriefResult> {
   const symbol = String(query.symbol ?? "").trim().toUpperCase();
   // 和取数器的 global 判别一致:4–5 位数字或 .HK 后缀 = 港股,其余按美股代码
-  if (!/^(?:\d{6}|\d{4,5}|\d{1,5}\.HK|[A-Z][A-Z0-9.\-]{0,9})$/.test(symbol)) throw new ServiceError("bad_query", "symbol 要写 A 股 6 位代码、港股 4–5 位代码(或 .HK 后缀)或美股代码");
+  if (!/^(?:\d{6}|\d{4,5}|\d{1,5}\.HK|[A-Z][A-Z0-9.\-]{0,9})$/.test(symbol)) throw new ServiceError("bad_query", "symbol 要写美股代码");
   if (query.refresh !== undefined && query.refresh !== "1") throw new ServiceError("bad_query", "refresh 只能是 1");
   const fresh = query.refresh === "1";
   /** 缺口按代码里的先后排,不按并发取数 / 计算谁先回来:异步的在发起时就占好位置 */
@@ -253,14 +253,17 @@ export async function earningsBrief(ctx: ServiceContext, query: Record<string, s
     market = "CN";
     sources = [];
     gap("A 股财报（预约披露、一致预期、业绩预告）不在这套工作台里");
+  } else if (/^(?:\d{4,5}|\d{1,5}\.HK)$/.test(symbol)) {
+    market = "US";
+    sources = [];
+    gap("港股财报不在这套工作台里");
   } else {
     sources = ["Yahoo 分析师预期与历史财报", "Yahoo 复权日 K"];
     const [ya, kl] = await Promise.all([
       get("分析师预期与历史财报", "yahoo_analyst_estimates", undefined, SLOW_MAX_AGE_MS),
       get("日 K", "yahoo_kline", { interval: "1d", range_: "2y" }, KLINE_MAX_AGE_MS),
     ]);
-    const envMarket = String((ya?.envelope as { market?: unknown } | undefined)?.market ?? (kl?.envelope as { market?: unknown } | undefined)?.market ?? "");
-    market = envMarket === "HK" || /^\d{4,5}$|\.HK$/.test(symbol) ? "HK" : "US";
+    market = "US";
     const today = localClock(now, EXCHANGE[market].tz).day;
     const y = ya ? parseYahoo(readRawDoc(ctx, ya.out_dir, rawRefOf(ya))) : null;
     if (ya && !y) gap("Yahoo 原始文件读不到,财报日和历史没列");

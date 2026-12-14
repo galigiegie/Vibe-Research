@@ -122,7 +122,7 @@ export function parseTradeCsv(input: string): CsvParse {
     const type = TYPE_OF.get(norm(c.type));
     if (!type) return row(`类型「${c.type || "空"}」不认识(写 买入 / 卖出 / 现金分红 / 送转 / 期初持仓)`);
     if (/^\d{1,5}$/.test(c.symbol)) {
-      return row(`代码「${c.symbol}」只有 ${c.symbol.length} 位:表格软件常把开头的 0 去掉。A 股请写满 6 位(如 000001),港股写成 00700.HK 这样`);
+      return row(`代码「${c.symbol}」只有数字:请写美股代码，如 AAPL`);
     }
     const form: TradeForm = {
       ...emptyTradeForm(type), symbol: c.symbol, name: c.name, date: normalizeDate(c.date),
@@ -150,8 +150,7 @@ export const TRADE_CSV_TEMPLATE = [
   "日期,类型,代码,名称,数量,价格,费用,金额,比例,备注",
   "2020-01-02,期初持仓,AAPL,Apple,10,300,,,,示例:开始记账前就有的写期初持仓",
   "2020-08-31,送转,AAPL,Apple,,,,,4,示例:1 拆 4 比例写 4;10 转 5 写 1.5",
-  "2025-01-02,买入,600519,贵州茅台,100,1500,5,,,示例:A 股写满 6 位",
-  "2025-02-03,买入,00700.HK,腾讯控股,200,380,25,,,示例:港股写成 00700.HK",
-  "2025-03-04,卖出,00700.HK,腾讯控股,100,420,30,,,示例",
-  "2025-06-20,现金分红,00700.HK,腾讯控股,,,,340,,示例:金额写到账的(税后)",
+  "2025-01-02,买入,MSFT,微软,100,400,5,,,示例:美股写代码",
+  "2025-03-04,卖出,MSFT,微软,50,420,5,,,示例",
+  "2025-06-20,现金分红,MSFT,微软,,,,80,,示例:金额写到账的(税后)",
 ].join("\n");

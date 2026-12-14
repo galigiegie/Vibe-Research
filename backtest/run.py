@@ -21,17 +21,15 @@ from typing import Any, Dict, List, Optional, Protocol
 
 import pandas as pd
 
-from backtest.engines.china_a import ChinaAEngine
 from backtest.engines.global_equity import GlobalEquityEngine
 from backtest.gate import Plan, Refusal
 from backtest.loader import SymbolProvenance, VibeLoader, index_spec
 
 logger = logging.getLogger(__name__)
 
-ENGINES = {"ChinaAEngine": ChinaAEngine, "GlobalEquityEngine": GlobalEquityEngine}
-# 港股和美股共用一个引擎，靠 market 参数切规则；不传就是美股规则（碎股、零费用、滑点 0.05%）。
-# 🔴 之前漏传，港股一直按美股规则在跑，而闸口披露写的是 100 股一手、印花税双边 ⇒ 报告和实际算法对不上。
-SUBMARKET = {"hk_equity": "hk", "us_equity": "us"}
+ENGINES = {"GlobalEquityEngine": GlobalEquityEngine}
+# 市场参数留给以后的非美股规则（加密、其他交易所）。这一版只有美股。
+SUBMARKET = {"us_equity": "us"}
 BARS_PER_YEAR = 252     # 日线
 
 

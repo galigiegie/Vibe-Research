@@ -16,7 +16,7 @@ from sources import yahoo as Y
 def test_us_ticker_for_each_source(raw, yahoo, em, finra):
     assert (H.us_ticker_for("yahoo", raw), H.us_ticker_for("eastmoney", raw), H.us_ticker_for("finra", raw)) == (yahoo, em, finra)
     assert H.us_ticker_for("tencent", "BRK.B") == "BRK.B"
-    assert Y.yahoo_symbol(raw) == yahoo and Y.yahoo_symbol("700", "HK") == "0700.HK"
+    assert Y.yahoo_symbol(raw, "US") == yahoo
 
 
 def test_eastmoney_resolves_brk_b_by_its_own_spelling(monkeypatch):

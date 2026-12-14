@@ -62,23 +62,14 @@ EVENT_LIMIT = 5000
 #: 取价格时在最早的事件前多取这么多天（要凑够事件前 6 个交易日，长假也够）
 LEAD_DAYS = 30
 
-A_SHARE = ("a_share",)
-HK_US = ("hk_equity", "us_equity")
+US = ("us_equity",)
 KINDS: Dict[str, Dict[str, Any]] = {
-    "earnings_forecast": {"label": "业绩预告", "endpoint": {"a_share": "earnings_forecast"}, "markets": A_SHARE},
-    "holder_increase": {"label": "重要股东增持", "endpoint": {"a_share": "holder_trades"}, "direction": "增持", "markets": A_SHARE},
-    "holder_decrease": {"label": "重要股东减持", "endpoint": {"a_share": "holder_trades"}, "direction": "减持", "markets": A_SHARE},
-    "earnings_release": {"label": "业绩公布", "endpoint": {"hk_equity": "hkex_results_dates", "us_equity": "us_earnings_8k_dates"}, "markets": HK_US},
-    "buyback": {"label": "回购方案", "endpoint": {"a_share": "em_buyback_history"}, "markets": A_SHARE},
-    "survey": {"label": "机构调研", "endpoint": {"a_share": "institution_survey"}, "markets": A_SHARE},
-    "dragon_tiger": {"label": "龙虎榜上榜", "endpoint": {"a_share": "em_dragon_tiger_history"}, "markets": A_SHARE},
-    "lockup": {"label": "限售解禁", "endpoint": {"a_share": "em_lockup_history"}, "markets": A_SHARE},
+    "earnings_release": {"label": "业绩公布", "endpoint": {"us_equity": "us_earnings_8k_dates"}, "markets": US},
 }
 MARKET_NAMES = {"a_share": "A 股", "hk_equity": "港股", "us_equity": "美股"}
 #: 事件端点的参数和超时（秒）；没列的是 A 股事件表，按 EVENT_LIMIT 取明细
 #: 美股要从新到旧逐页翻申报（东财限流约 1.4 秒一页、最多 30 页），给足时间
 FETCH_PLAN: Dict[str, Tuple[Dict[str, Any], int]] = {
-    "hkex_results_dates": ({}, 60),
     "us_earnings_8k_dates": ({"max_pages": 30}, 150),
     "sec_earnings_8k_dates": ({}, 60),
 }
@@ -141,7 +132,7 @@ def _iso(v: Any) -> Optional[str]:
 def _code(raw: Any) -> str:
     """A 股个股（沪深）、港股、美股。A 股的 ETF / 指数 / 可转债 / 北交所直接说明做不了。"""
     if not isinstance(raw, str) or not raw.strip() or len(raw) > 20:
-        raise EventError("要给一只股票的代码，如 600519、00700.HK、AAPL")
+        raise EventError("要给一只美股代码，如 AAPL")
     try:
         code = canonical_code(raw)
         market = market_of(code)
@@ -419,7 +410,7 @@ def _release_events(rows: List[Dict[str, Any]], market: str) -> Tuple[List[Dict[
 
 # ── 超额收益 ──
 
-def _window(day: pd.Timestamp, cal: pd.DatetimeIndex, stock: pd.Series, index: pd.Series, bench_label: str = INDEX_BENCHMARKS["a_share"].label
+def _window(day: pd.Timestamp, cal: pd.DatetimeIndex, stock: pd.Series, index: pd.Series, bench_label: str = INDEX_BENCHMARKS["us_equity"].label
             ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     """一次事件的逐日超额收益。cal 是对照指数的交易日。算不了就给原因（进缺口）。"""
     k = int(cal.searchsorted(day))      # 第 0 天：事件日当天或之后的第一个交易日

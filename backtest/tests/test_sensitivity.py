@@ -15,7 +15,7 @@ from backtest.cli import _result_view, _robustness  # noqa: E402
 from backtest.gate import plan_backtest  # noqa: E402
 from backtest.run import Result  # noqa: E402
 
-PLAN = plan_backtest(codes=["600519.SH"], start="2021-01-01", end="2025-12-31", style="swing")
+PLAN = plan_backtest(codes=["AAPL"], start="2021-01-01", end="2025-12-31", style="swing")
 
 
 def _fake_run(calls):

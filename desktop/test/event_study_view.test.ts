@@ -164,26 +164,24 @@ test("卡片：点了才跑，按票和事件类型记住结果；三个市场�
   assert.ok(page.includes("events && events.symbol === chartSymbol ? `\\n\\n${eventContextText(events.result)}` : \"\""));
 });
 
-test("事件类型按市场给：A 股七类，港美股只有业绩公布；对照随市场换", () => {
-  assert.deepEqual(eventKindsFor("CN").map((k) => k.key),
-    ["earnings_forecast", "holder_increase", "holder_decrease", "buyback", "survey", "dragon_tiger", "lockup"]);
-  assert.deepEqual(eventKindsFor("HK").map((k) => k.key), ["earnings_release"]);
+test("事件类型只给美股业绩公布；对照是标普 500 ETF", () => {
+  assert.deepEqual(eventKindsFor("CN").map((k) => k.key), []);
+  assert.deepEqual(eventKindsFor("HK").map((k) => k.key), []);
   assert.deepEqual(eventKindsFor("US").map((k) => k.key), ["earnings_release"]);
   assert.deepEqual(eventKindsFor(null), []);
-  assert.match(EVENT_BENCHMARK.HK, /盈富/);
   assert.match(EVENT_BENCHMARK.US, /SPY/);
-  const hk = parseEvents(toolResult({ symbol: "00700.HK", market: "hk_equity", kind: "earnings_release", kind_label: "业绩公布", benchmark_label: "盈富基金（02800.HK，跟踪恒生指数）" }));
-  assert.ok(hk.ok);
-  if (hk.ok) {
-    assert.equal(hk.view.market, "hk_equity");
-    assert.match(eventContextText(hk), /^事件回看\(00700\.HK · 业绩公布，每次事件前 5 到后 20 个交易日相对盈富基金/);
+  const us = parseEvents(toolResult({ symbol: "AAPL", market: "us_equity", kind: "earnings_release", kind_label: "业绩公布", benchmark_label: "标普500 ETF（SPY）" }));
+  assert.ok(us.ok);
+  if (us.ok) {
+    assert.equal(us.view.market, "us_equity");
+    assert.match(eventContextText(us), /^事件回看\(AAPL · 业绩公布，每次事件前 5 到后 20 个交易日相对标普500 ETF/);
   }
 });
 
 test("限售解禁：已经排期的单独列出、进上下文，不算涨跌；逐次表的日期列按类型叫", () => {
-  assert.equal(eventDateLabel("dragon_tiger"), "上榜日");
-  assert.equal(eventDateLabel("lockup"), "解禁日");
-  assert.equal(eventDateLabel("buyback"), "首次公告日");
+  assert.equal(eventDateLabel("dragon_tiger"), "日期");
+  assert.equal(eventDateLabel("lockup"), "日期");
+  assert.equal(eventDateLabel("buyback"), "日期");
   assert.equal(eventDateLabel("earnings_release"), "发布日");
   assert.equal(eventDateLabel("nope"), "日期");
   const up = [{ date: "2027-06-23", label: "解禁", detail: "定向增发机构配售股份，实际可流通 5.47 亿股，占总股本 6.39%" }, { date: "", label: "坏的" }, "x"];

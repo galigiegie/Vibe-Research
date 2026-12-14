@@ -291,7 +291,7 @@ export function Settings() {
     ? [
         { icon: Terminal, title: "本地对话", text: `使用 ${localRuntimeName} 登录账号` },
         { icon: Wrench, title: "受控工具", text: "六阶段只开放产品 MCP" },
-        { icon: Database, title: "完整研究", text: "A 股、港股、美股六阶段流程" },
+        { icon: Database, title: "完整研究", text: "美股六阶段流程" },
         { icon: ShieldCheck, title: "证据纪律", text: "产物经过校验与红线" },
       ]
     : [

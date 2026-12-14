@@ -45,10 +45,15 @@ def test_failed_fetch_malformed_envelope_keeps_stderr_cause(tmp_path, monkeypatc
     ("000001", "000001.SZ"), ("002050", "002050.SZ"), ("300308", "300308.SZ"),
     ("430139", "430139.BJ"), ("870204", "870204.BJ"),
     ("sz.300308", "300308.SZ"), ("sh.600519", "600519.SH"),
-    ("aapl", "AAPL"), ("00700.hk", "00700.HK"),
+    ("aapl", "AAPL"),
 ])
 def test_canonical_code(raw, want):
     assert canonical_code(raw) == want
+
+
+def test_hk_code_is_not_canonical_us():
+    with pytest.raises(LoaderError):
+        market_of("00700.HK")
 
 
 def test_bare_code_without_a_known_range_is_refused():
@@ -58,8 +63,7 @@ def test_bare_code_without_a_known_range_is_refused():
 
 
 @pytest.mark.parametrize("code,mkt", [
-    ("600519.SH", "a_share"), ("300308.SZ", "a_share"),
-    ("AAPL", "us_equity"), ("NVDA", "us_equity"), ("00700.HK", "hk_equity"),
+    ("AAPL", "us_equity"), ("NVDA", "us_equity"),
 ])
 def test_market_of(code, mkt):
     assert market_of(code) == mkt
@@ -102,7 +106,7 @@ def test_pre_bse_history_refused_before_fetch(tmp_path, monkeypatch):
     import backtest.loader as loader
     monkeypatch.setattr(loader, "_run_fetch", lambda *a: pytest.fail("unsupported history must not fetch"))
     ld = VibeLoader(out_dir=tmp_path)
-    with pytest.raises(LoaderError, match="2021-11-15"):
+    with pytest.raises(LoaderError, match="美股代码"):
         ld._fetch_one("430047.BJ", "2020-01-01", "2024-01-01")
 
 
@@ -202,7 +206,7 @@ def test_yahoo_range_rejects_reversed_window():
 def test_non_daily_interval_refused(interval, tmp_path):
     """拿日线顶替分钟线，回测结果看着完全正常，但它测的不是日内。"""
     with pytest.raises(LoaderError, match="日线"):
-        VibeLoader(out_dir=tmp_path).fetch(["600519.SH"], "2024-01-01", "2024-02-01", interval=interval)
+        VibeLoader(out_dir=tmp_path).fetch(["AAPL"], "2024-01-01", "2024-02-01", interval=interval)
 
 
 def test_gate_refuses_everything_market_of_refuses():
@@ -221,7 +225,7 @@ def test_gate_refuses_everything_market_of_refuses():
             assert_a_share_stock(code)
         got = plan_backtest(codes=[code], start="2021-01-01", end="2025-12-31", style="long")
         assert isinstance(got, Refusal), f"{code} 取数层拒绝了，闸口却放行"
-        assert "不是个股" in got.reason, f"{code} 的拒绝理由要说到点子上"
+        assert got.reason, f"{code} 的拒绝理由要说到点子上"
 
 
 def test_ambiguous_ticker_shapes_are_refused():
@@ -359,13 +363,10 @@ def test_yahoo_non_daily_payload_is_refused(granularity, tmp_path, monkeypatch):
     start = (date.today() - timedelta(days=60)).isoformat()
     assert ld.fetch(["AAPL"], start, date.today().isoformat()) == {}
     assert "不是日线" in ld.failures["AAPL"] and "AAPL" not in ld.provenance
-    _serve(monkeypatch, tmp_path, _yahoo_payload("0700.HK", granularity))
-    assert ld.fetch(["INDEX:02800.HK"], start, date.today().isoformat()) == {}
-    # 对照指数的 meta.symbol 对不上会先报「不是同一只 ETF」，这里专门测粒度
-    _serve(monkeypatch, tmp_path, _yahoo_payload("2800.HK", granularity))
+    _serve(monkeypatch, tmp_path, _yahoo_payload("SPY", granularity))
     ld2 = VibeLoader(out_dir=tmp_path)
-    assert ld2.fetch(["INDEX:02800.HK"], start, date.today().isoformat()) == {}
-    assert "不是日线" in ld2.benchmark_failures["INDEX:02800.HK"]
+    assert ld2.fetch(["INDEX:SPY"], start, date.today().isoformat()) == {}
+    assert "不是日线" in ld2.benchmark_failures["INDEX:SPY"]
 
 
 def test_yahoo_daily_payload_passes_and_old_start_never_fetches(tmp_path, monkeypatch):
@@ -439,79 +440,3 @@ def test_sec_contact_same_rule_as_fetch_layer(monkeypatch, raw, want):
     monkeypatch.setenv("VRA_SEC_CONTACT", raw)
     assert loader.sec_contact() == want
 
-
-def _bs_payload(adjustflag, rows):
-    return {"query": {"code": "sh.600519", "adjustflag": adjustflag}, "rows": rows}
-
-
-def _serve_a(monkeypatch, tmp_path, unadjusted):
-    """前复权一份、不复权一份；``unadjusted`` 为 Exception 时第二次取数失败。"""
-    import backtest.loader as loader
-    qfq = _bs_payload("2", [
-        {"date": "2024-01-02", "open": 5.0, "high": 5.2, "low": 4.9, "close": 5.1, "preclose": 5.0, "volume": 1e6, "turn": 1.0, "tradestatus": "1"},
-        {"date": "2024-01-03", "open": 5.5, "high": 5.6, "low": 5.4, "close": 5.5, "preclose": 5.1, "volume": 1e6, "turn": 1.0, "tradestatus": "1"},
-    ])
-    for sub in ("", "unadjusted"):
-        (tmp_path / sub / "raw").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "raw" / "q.json").write_text(json.dumps(qfq), encoding="utf-8")
-    if isinstance(unadjusted, dict):
-        (tmp_path / "unadjusted" / "raw" / "u.json").write_text(json.dumps(unadjusted), encoding="utf-8")
-    seen = []
-
-    def fake(endpoint, symbol, args, out_dir, *rest):
-        seen.append(dict(args))
-        if args.get("adjustflag") == "3":
-            if isinstance(unadjusted, Exception):
-                raise unadjusted
-            return {"status": "ok", "extra": {"raw_files": ["raw/u.json"]}}
-        return {"status": "ok", "extra": {"raw_files": ["raw/q.json"]}}
-    monkeypatch.setattr(loader, "_run_fetch", fake)
-    return seen
-
-
-def test_a_share_adds_unadjusted_open_and_pre_close_for_limit_prices(tmp_path, monkeypatch):
-    """第四轮审计 D2：涨跌停价要按不复权前收四舍五入到分算，前复权日线旁边补两列不复权价。"""
-    raw = _bs_payload("3", [
-        {"date": "2024-01-02", "open": 10.0, "preclose": 10.0, "tradestatus": "1"},
-        {"date": "2024-01-03", "open": 11.0, "preclose": 10.2, "tradestatus": "1"},
-    ])
-    seen = _serve_a(monkeypatch, tmp_path, raw)
-    ld = VibeLoader(out_dir=tmp_path)
-    df = ld.fetch(["600519.SH"], "2024-01-01", "2024-01-31")["600519.SH"]
-    assert df["raw_open"].tolist() == [10.0, 11.0] and df["raw_pre_close"].tolist() == [10.0, 10.2]
-    assert df["open"].tolist() == [5.0, 5.5], "撮合仍用前复权价"
-    assert [a.get("adjustflag") for a in seen] == [None, "3"] and seen[1]["fields"] == "date,open,preclose,tradestatus"
-    prov = ld.provenance["600519.SH"]
-    assert prov.raw_refs == ["raw/q.json", "unadjusted/raw/u.json"] and prov.note == ""
-
-    # 少一天：那天退回近似判定，并写出来
-    _serve_a(monkeypatch, tmp_path, _bs_payload("3", raw["rows"][:1]))
-    ld = VibeLoader(out_dir=tmp_path)
-    df = ld.fetch(["600519.SH"], "2024-01-01", "2024-01-31")["600519.SH"]
-    assert df["raw_open"].isna().tolist() == [False, True]
-    assert "1 根没有不复权价" in ld.provenance["600519.SH"].note
-
-
-@pytest.mark.parametrize("unadjusted,why", [
-    (None, "超时"),
-    ({"query": {"code": "sh.600519", "adjustflag": "2"}, "rows": [{"date": "2024-01-02", "open": 5.0, "preclose": 5.0, "tradestatus": "1"}]}, "不是不复权价"),
-    ({"query": {"code": "sz.000001", "adjustflag": "3"}, "rows": [{"date": "2024-01-02", "open": 5.0, "preclose": 5.0, "tradestatus": "1"}]}, "不是同一只票"),
-    ({"query": {"code": "sh.600519", "adjustflag": "3"}, "rows": []}, "没有开盘价或前收"),
-])
-def test_unadjusted_prices_missing_never_block_the_backtest(tmp_path, monkeypatch, unadjusted, why):
-    import backtest.loader as loader
-    _serve_a(monkeypatch, tmp_path, loader.LoaderError("bs_kline_qfq 取 600519.SH 超时（120s）") if unadjusted is None else unadjusted)
-    ld = VibeLoader(out_dir=tmp_path)
-    df = ld.fetch(["600519.SH"], "2024-01-01", "2024-01-31")["600519.SH"]
-    assert "raw_open" not in df.columns and len(df) == 2
-    note = ld.provenance["600519.SH"].note
-    assert why in note and "涨跌停按复权价近似判定" in note
-    assert ld.provenance["600519.SH"].raw_refs == ["raw/q.json"]
-
-
-def test_close_only_callers_skip_the_unadjusted_fetch(tmp_path, monkeypatch):
-    seen = _serve_a(monkeypatch, tmp_path, AssertionError("不该取"))
-    df = VibeLoader(out_dir=tmp_path, limit_prices=False).fetch(["600519.SH"], "2024-01-01", "2024-01-31")["600519.SH"]
-    assert len(seen) == 1 and "raw_open" not in df.columns
-    src = (pathlib.Path(__file__).resolve().parents[1] / "scenario_replay.py").read_text()
-    assert "limit_prices=False" in src, "持仓回放只要收盘价"

@@ -23,18 +23,18 @@ test("自动取数要求 fresh，时间跟随价格证据，不把缓存收到�
     seen.push({ endpoint, opts });
     return { cached: true, fetched_at: "2026-09-05T01:30:00Z", envelope: {
       fetched_at: "2026-09-05T01:30:00Z", evidence: [
-        { record_key: "sh600519", field: "price", value: 100, period: "2026-09-04", fetched_at: stamp },
-        { record_key: "sh600519", field: "quote_time", value: "20260904093000", period: "2026-09-04" },
+        { record_key: "usAAPL", field: "price", value: 100, period: "2026-09-04", fetched_at: stamp },
+        { record_key: "usAAPL", field: "quote_time", value: "2026-09-04 16:00:01", period: "2026-09-04" },
       ],
     } } as FetchResult;
   };
   try {
-    const quotes = await api.quote("600519", true);
-    assert.equal(quotes["600519"]?.price, 100);
-    assert.equal(quotes["600519"]?.fetched_at, stamp);
-    assert.equal(quotes["600519"]?.quote_time, "20260904093000", "成交时间原样带下去，首页当日盈亏靠它认节假日");
+    const quotes = await api.quote("AAPL", true);
+    assert.equal(quotes["AAPL"]?.price, 100);
+    assert.equal(quotes["AAPL"]?.fetched_at, stamp);
+    assert.equal(quotes["AAPL"]?.quote_time, "2026-09-04 16:00:01", "成交时间原样带下去，首页当日盈亏靠它认节假日");
     assert.equal(quoteSnapshotTime(quotes), Date.parse(stamp));
-    assert.deepEqual(seen, [{ endpoint: "tx_quotes_batch", opts: { args: { codes: ["600519"] }, refresh: true } }]);
+    assert.deepEqual(seen, [{ endpoint: "tx_quotes_batch", opts: { args: { codes: ["usAAPL"] }, refresh: true } }]);
     const hook = readFileSync(new URL("../src/verticals/finance/hooks/useLiveQuotes.ts", import.meta.url), "utf8");
     assert.match(hook, /api\.quote\(requested, true\)/);
     assert.doesNotMatch(hook, /setUpdatedAt\(Date\.now\(\)\)/);

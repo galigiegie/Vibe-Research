@@ -115,25 +115,25 @@ def _guard(n_bars_by_code, inner):
 
 def test_guard_refuses_when_warmup_eats_the_sample():
     from backtest.run import BacktestNotValid
-    g, dm = _guard({"600519.SH": 250}, Rsrs(n=3, m=20))          # 预热 22 根，波段要 240 根能持有的
+    g, dm = _guard({"AAPL": 250}, Rsrs(n=3, m=20))          # 预热 22 根，波段要 240 根能持有的
     with pytest.raises(BacktestNotValid) as e:
         g.generate(dm)
     msg = str(e.value)
     assert "前 22 根日线只用来算指标" in msg and "一共至少 262 根" in msg and "还差 12 根" in msg
     assert "标准化窗口 m 调短" in msg
     # 连波段本身的 240 根都不够：第一次就说清合计 262 根，不先只报 240（E3 审查 P2-1）
-    g, dm = _guard({"600519.SH": 200}, Rsrs(n=3, m=20))
+    g, dm = _guard({"AAPL": 200}, Rsrs(n=3, m=20))
     with pytest.raises(BacktestNotValid) as e:
         g.generate(dm)
     assert "一共至少 262 根" in str(e.value) and "还差 62 根（约 3 个月）" in str(e.value)
 
 
 def test_guard_passes_and_names_thin_symbols_with_the_warmup():
-    g, dm = _guard({"600519.SH": 262}, Rsrs(n=3, m=20))
+    g, dm = _guard({"AAPL": 262}, Rsrs(n=3, m=20))
     assert g.generate(dm) and g.note == ""
-    g, dm = _guard({"600519.SH": 300, "300308.SZ": 250}, Rsrs(n=3, m=20))
+    g, dm = _guard({"AAPL": 300, "MSFT": 250}, Rsrs(n=3, m=20))
     g.generate(dm)
-    assert "300308.SZ 仅 250 根" in g.note and "合计要 262 根" in g.note and "600519.SH" not in g.note
+    assert "MSFT 仅 250 根" in g.note and "合计要 262 根" in g.note and "AAPL" not in g.note
 
 
 def test_strategies_without_warmup_keep_the_old_threshold():
@@ -141,7 +141,7 @@ def test_strategies_without_warmup_keep_the_old_threshold():
         name = "全仓不动"
         def generate(self, dm):
             return {c: pd.Series(1.0, index=df.index) for c, df in dm.items()}
-    g, dm = _guard({"600519.SH": 240}, Flat())
+    g, dm = _guard({"AAPL": 240}, Flat())
     assert g.generate(dm) and g.note == ""
 
 
@@ -155,7 +155,7 @@ def _notes(r: Rsrs, **metrics) -> str:
 
 def test_result_note_discloses_method_warmup_and_first_reading():
     r = Rsrs()
-    r.first_reading = {"600519.SH": pd.Timestamp("2019-03-05")}
+    r.first_reading = {"AAPL": pd.Timestamp("2019-03-05")}
     t = _notes(r, trade_count=12)
     assert "光大证券 2017 年" in t and "沪深300 指数 2005–2017 年" in t and "R² 修正版和右偏版没有做" in t
     assert "前 617 根日线只用来算指标、不持有" in t and "对照基准这段时间是持有的" in t
@@ -202,7 +202,7 @@ def test_real_engine_run_keeps_warmup_flat_and_reports_the_note(tmp_path, monkey
     import backtest.run as RUN
     from backtest.cli import _result_view
 
-    frames = {"600519.SH": _ohlc(1000, seed=7)}
+    frames = {"AAPL": _ohlc(1000, seed=7)}
 
     class FakeLoader:
         failures, provenance = {}, {}
@@ -232,7 +232,7 @@ def test_sensitivity_axes_for_rsrs(monkeypatch, tmp_path):
         return SimpleNamespace(metrics={"total_return": 0.0})
 
     monkeypatch.setattr(S, "run", fake)
-    plan = plan_backtest(codes=["600519.SH"], start="2015-01-01", end="2025-12-31", style="swing")
+    plan = plan_backtest(codes=["AAPL"], start="2015-01-01", end="2025-12-31", style="swing")
     g = S.run_grid(plan, "rsrs", {}, object(), tmp_path)
     assert g["x"] == {"param": "n", "values": [9, 12, 15, 18, 22, 27, 36]}
     assert g["y"] == {"param": "threshold", "values": [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]}

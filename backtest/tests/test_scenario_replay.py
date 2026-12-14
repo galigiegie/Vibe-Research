@@ -137,8 +137,6 @@ def test_hk_us_periods_older_than_ten_years_are_marked_unavailable():
     ok, off = S._available("us_equity", earliest=date(2019, 1, 1))
     assert [s["id"] for s in off] == ["us_2018q4"] and "取不到" in off[0]["reason"]
     assert "us_2018q4" not in [s["id"] for s in ok]
-    ok, off = S._available("a_share", earliest=date(2030, 1, 1))
-    assert not off, "A 股走 baostock，没有 10 年限制"
     # 起点前要多取 LEAD_DAYS 天：起点离限制不到这么多天也算取不到
     edge = date.fromisoformat("2018-09-20")
     _, off = S._available("us_equity", earliest=edge)
@@ -181,36 +179,21 @@ def _long_series(code):
     return pd.Series(10.0, index=idx, dtype="float64")
 
 
-def test_build_groups_by_currency_and_fetches_a_share_one_at_a_time(monkeypatch, tmp_path):
+def test_build_groups_us_positions_and_marks_fetch_gaps(monkeypatch, tmp_path):
     fake = _Fake(_long_series, fail={"MSFT"})
     monkeypatch.setattr(S, "_closes", fake.closes)
     monkeypatch.setattr(S, "_benchmark", lambda m, a, b, o: (_long_series("x"), None))
     monkeypatch.setattr(S, "yahoo_daily_earliest", lambda: date(2018, 1, 1))
-    req = {"positions": [{"symbol": "600519", "value": 1}, {"symbol": "300308", "value": 1}, {"symbol": "000001", "value": 1},
-                         {"symbol": "AAPL", "value": 1}, {"symbol": "NVDA", "value": 1}, {"symbol": "MSFT", "value": 1},
+    req = {"positions": [{"symbol": "AAPL", "value": 1}, {"symbol": "NVDA", "value": 1}, {"symbol": "MSFT", "value": 1},
                          {"symbol": "00700.HK", "value": None}], "charts": True}
-    a_codes = {"600519.SH", "300308.SZ", "000001.SZ"}
-    peaks = {}
-    orig = fake.closes
-
-    def tracking(code, start, end, out_dir):
-        r = orig(code, start, end, out_dir)
-        peaks.setdefault("a" if code in a_codes else "us", []).append(fake.peak)
-        return r
-    monkeypatch.setattr(S, "_closes", tracking)
     out = S.build(req, tmp_path)
-    assert [g["currency"] for g in out["groups"]] == ["CNY", "USD"]
-    assert out["gaps"][0]["symbol"] == "00700.HK", "没有市值的进总缺口"
-    cny, usd = out["groups"]
-    # A 股取数区间覆盖最早时期前 LEAD_DAYS 天到最晚时期的结束
-    a_calls = [c for c in fake.calls if c[0] in a_codes]
-    assert {c[1] for c in a_calls} == {"2015-05-09"} and {c[2] for c in a_calls} == {"2024-02-02"}
-    assert max(peaks["a"]) == 1, "A 股逐只取，不同时开几个 baostock 会话"
-    assert len(cny["scenarios"]) == 5 and all(s["portfolio"] for s in cny["scenarios"])
-    assert [s["id"] for s in usd["scenarios"] if s["unavailable"]] == [], "限制放到 2018-01-01 时四段都取得到"
+    assert [g["currency"] for g in out["groups"]] == ["USD"]
+    assert out["gaps"][0]["symbol"] == "00700.HK"
+    usd = out["groups"][0]
+    assert [s["id"] for s in usd["scenarios"] if s["unavailable"]] == []
     assert all("MSFT" in [g["symbol"] for g in s["gaps"]] for s in usd["scenarios"])
-    assert cny["benchmark_label"] == "沪深300指数" and cny["sources"] == ["fake_kline", "腾讯 K 线"], "端点名换成看得懂的名字，没列的照原样"
-    assert set(out["ui_only"]["paths"]["CNY"]) == {s["id"] for s in S.SCENARIOS["a_share"]}
+    assert "SPY" in usd["benchmark_label"]
+    assert set(out["ui_only"]["paths"]["USD"]) == {s["id"] for s in S.SCENARIOS["us_equity"]}
     json.dumps(out, allow_nan=False)
     assert "ui_only" not in S.build({**req, "charts": False}, tmp_path)
 

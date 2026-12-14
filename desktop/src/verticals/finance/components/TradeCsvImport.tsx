@@ -174,7 +174,7 @@ export function TradeCsvImport({ method, hide, onDone }: { method: CostMethod; h
         <div className="mt-3 space-y-3">
           <p className="text-xs leading-5 text-muted-foreground">
             第一行写列名：<b className="text-foreground">日期、类型、代码</b>必填，数量、价格、费用、金额、比例、名称、备注按类型填（和上面「记一笔」一样）。
-            类型写 买入 / 卖出 / 现金分红 / 送转 / 期初持仓；A 股代码写满 6 位，港股写成 00700.HK，美股写代码。
+            类型写 买入 / 卖出 / 现金分红 / 送转 / 期初持仓；代码写美股，如 AAPL。
             可以在表格软件里选中整张表复制、粘贴到下面，也可以选 CSV 文件（Excel 工作簿请先另存为 CSV）。一次最多 {CSV_MAX_ROWS} 行。
           </p>
           <div className="flex flex-wrap gap-2">
@@ -188,7 +188,7 @@ export function TradeCsvImport({ method, hide, onDone }: { method: CostMethod; h
             </button>
           </div>
           <textarea aria-label="表格内容" value={text} onChange={(e) => { setText(e.target.value); if (parsed) reset(); }} rows={6} spellCheck={false} style={secret}
-            placeholder={"日期,类型,代码,名称,数量,价格,费用\n2025-01-02,买入,600519,贵州茅台,100,1500,5"}
+            placeholder={"日期,类型,代码,名称,数量,价格,费用\n2025-01-02,买入,AAPL,苹果,100,180,1"}
             className="w-full rounded-lg border border-border bg-black/20 px-3 py-2 font-mono text-xs outline-none focus:border-primary/50" />
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={() => void check()} disabled={busy || !text.trim()}

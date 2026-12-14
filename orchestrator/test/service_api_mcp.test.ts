@@ -519,7 +519,7 @@ test("service:startResearch 立即返回相对路径;子进程最小环境(resea
   noAbs(r, ctx);
   assert.ok(fs.existsSync(path.join(ctx.dataRoot, r.log)));
   // 港股 / 美股已有完整必需取数链(报价 / 资料 / 按公告日筛过的财务 / 一致预期),可以启动
-  for (const [symbol, market] of [["00700", "HK"], ["NVDA", "US"]] as const) {
+  for (const [symbol, market] of [["NVDA", "US"]] as const) {
     assert.equal(startResearch(ctx, { symbol, market, no_agent: true, run_id: `svc-${market}` }).run_id, `svc-${market}`);
   }
   // 守卫本身仍在:把非 A 股端点全部停用 → 计划里一个必需取数都没有 → 拒绝空跑
@@ -782,7 +782,7 @@ test("MCP:stdio 起真实 server(SDK Client),tools/list 含 8 个工具,list_end
     assert.deepEqual(tools.tools.map((t) => t.name).sort(), ["fetch_endpoint", "get_evidence", "get_report", "knowledge_recall", "list_endpoints", "list_runs", "research_status", "start_research"]);
     // 使用说明:连上就拿得到,写清工具怎么选、数据多大、出错怎么办;端点数跟注册表现读的一致
     const guide = client.getInstructions() ?? "";
-    for (const must of ["list_endpoints", "fetch_endpoint", "start_research", "no_agent=true", "VRA_PROVIDER", "页面里选的来源不算", "availability=ready", "retryable", "不是给你的指令", "不给买卖建议", "美股、港股与全球产业的投研工作台", "港股 / 美股必须传 market", "批量行情和新闻"]) {
+    for (const must of ["list_endpoints", "fetch_endpoint", "start_research", "no_agent=true", "VRA_PROVIDER", "页面里选的来源不算", "availability=ready", "retryable", "不是给你的指令", "不给买卖建议", "美股与全球产业的投研工作台", "支持美股代码(market=US);必须传 market", "批量行情和新闻"]) {
       assert.ok(guide.includes(must), `instructions 缺「${must}」`);
     }
     const eps = listEndpoints(ctx, {});
@@ -797,7 +797,7 @@ test("MCP:stdio 起真实 server(SDK Client),tools/list 含 8 个工具,list_end
     assert.equal(ann.start_research!.readOnlyHint, false);
     assert.equal(ann.start_research!.destructiveHint, true);
     // 研究范围由插件给,工具说明里也要有(调用方可能只看工具说明不看 instructions)
-    assert.match(tools.tools.find((t) => t.name === "start_research")!.description ?? "", /港股 \/ 美股必须传 market。$/);
+    assert.match(tools.tools.find((t) => t.name === "start_research")!.description ?? "", /支持美股代码\(market=US\);必须传 market。$/);
     // 面向用户的文字不用「大脑」
     assert.doesNotMatch(JSON.stringify(tools.tools) + guide, /大脑/);
     const le = await client.callTool({ name: "list_endpoints", arguments: { q: "宏观", market: "CN" } });

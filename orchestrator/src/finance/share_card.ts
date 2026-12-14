@@ -122,7 +122,7 @@ export function pickFacts(items: Ev[], fy: string): { facts: ShareFact[]; missin
 
 /** 港美股的当前财年:财年不跟自然年(苹果 FY 截止 9 月),一致预期源只给当前财年与下一财年,取其中较早的一年 */
 export function currentFy(market: string, items: Ev[]): string | null {
-  if (market !== "US" && market !== "HK") return null;
+  if (market !== "US") return null;
   const fys = items.filter((e) => e.field === "eps_consensus_mean" && /^FY\d{4}$/.test(e.period)).map((e) => e.period).sort();
   return fys[0] ?? null;
 }
