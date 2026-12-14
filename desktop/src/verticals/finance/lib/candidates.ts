@@ -21,14 +21,6 @@ export interface CandidateResult {
 export const UNIVERSES = [
   { id: "watch", label: "我的自选" },
   { id: "position", label: "我的持仓" },
-  { id: "hs300", label: "沪深300" },
-  { id: "a500", label: "中证A500" },
-  { id: "zz500", label: "中证500" },
-  { id: "zz1000", label: "中证1000" },
-  { id: "zz2000", label: "中证2000" },
-  { id: "sz50", label: "上证50" },
-  { id: "kc50", label: "科创50" },
-  { id: "cyb", label: "创业板指" },
 ] as const;
 export type UniverseId = (typeof UNIVERSES)[number]["id"];
 

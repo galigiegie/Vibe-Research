@@ -8,7 +8,7 @@ import { gatePatterns, makeConfig, normalizeInterpreter } from "../src/config.ts
 import { applyVoiceInjection, neutralizeActions } from "../src/fetchrun.ts";
 import { writeJson } from "../src/fsutil.ts";
 import os from "node:os";
-import { loadRegistry, regionOf, type EndpointDef } from "../src/registry.ts";
+import { loadRegistry, type EndpointDef } from "../src/registry.ts";
 import { extraTopics } from "../src/schemas.ts";
 import { linkOf } from "../src/viewer.ts";
 import { canonicalForGate, CJK_SEP_CHARS, complianceGate, TRAD_CHARS } from "../src/gate.ts";
@@ -19,21 +19,12 @@ import { checkAgentTrace, commandSafetyErrors } from "../src/validator.ts";
 import "../src/finance/register.ts";   // 测试文件也是入口:插件要先注册
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-test("市场声音层:注册表两个端点挂在 risk(optional)、CN、默认启用、模块 / mapper 可被 Python 导入", () => {
+test("市场声音层:A 股论坛端点不在注册表里;脱敏模块仍在", () => {
   const reg = loadRegistry(REPO);
   assert.ok(reg);
-  const ids = ["exa_market_voice", "exa_forum_voice"];
-  for (const id of ids) {
-    const e: EndpointDef | undefined = reg!.endpoints.find((x: EndpointDef) => x.id === id);
-    assert.ok(e, id);
-    assert.equal(e!.stages?.risk, "optional");
-    assert.equal(e!.enabled, true);
-    assert.ok(e!.market.map((m: string) => regionOf(m)).includes("CN"));
-    assert.equal(e!.module, "exa");
-    assert.equal(e!.layer, "12 市场声音");
-    assert.ok(String(e!.compliance).includes("无 key"), "合规字段必须写明免 key / 只作线索");
+  for (const id of ["exa_market_voice", "exa_forum_voice"]) {
+    assert.equal(reg!.endpoints.some((x: EndpointDef) => x.id === id), false, id);
   }
-  // 源模块与 mapper 文件存在(可导入性由 Python 测试 test_registry_sources 保证)
   const scripts = path.join(REPO, ".agents", "skills", "data-access", "scripts", "sources");
   for (const f of ["exa.py", "textsafe.py", "mappers_cn.py"]) assert.ok(fs.existsSync(path.join(scripts, f)), f);
 });

@@ -11,7 +11,7 @@
 import type { Plugin } from "../plugin.ts";
 import { FINANCE_GATE } from "./gate_rules.ts";
 import { FINANCE_ENUM_LABELS, FINANCE_FIELD_LABELS, FINANCE_LEDGER_KINDS } from "./ledger_kinds.ts";
-import { FINANCE_PAGE_CONTEXT, FINANCE_PAGE_QUERIES } from "./page_queries.ts";
+import { FINANCE_PAGE_QUERIES } from "./page_queries.ts";
 import { FINANCE_LEXICON } from "./lexicon.ts";
 import { financeQuoteDecision } from "./quote_freshness.ts";
 import { financeBaselinePeriod } from "./fiscal_year.ts";
@@ -120,7 +120,7 @@ export const FINANCE_PLUGIN: Plugin = {
    */
   debate: {
     outputLanguage: "zh",
-    dossierEndpoints: ["tx_quote", "fetch_profile", "fetch_financials", "indicators_cn"],
+    dossierEndpoints: ["global_quote_ref", "em_global_profile", "global_financials_pit", "yahoo_key_statistics"],
     stages: [
       {
         id: "bull",
@@ -334,8 +334,6 @@ export const FINANCE_PLUGIN: Plugin = {
 
   /** 界面查询:每一屏要哪些数据(前端只认查询名,不认端点 id) */
   pageQueries: FINANCE_PAGE_QUERIES,
-  /** 页面业务上下文:交易时段 → 这一页该看哪一天 */
-  pageContext: FINANCE_PAGE_CONTEXT,
   /** 用户自有台账的记录种类(Core 只管存储与校验,种类在 ledger_kinds.ts) */
   ledger: { kinds: FINANCE_LEDGER_KINDS, fieldLabels: FINANCE_FIELD_LABELS, enumLabels: FINANCE_ENUM_LABELS },
   /**
@@ -382,9 +380,9 @@ export const FINANCE_PLUGIN: Plugin = {
   },
   /** MCP 使用说明里的金融文字;研究范围与 service 的 assertSymbol(symbol, "cn6") 一致 */
   mcpGuide: {
-    intro: "Vibe Research（VR）是 A 股、美股、港股的投研工作台。",
+    intro: "Vibe Research（VR）是美股、港股与全球产业的投研工作台。",
     researchScope: "支持 A 股 6 位代码(market 可不传)、港股 5 位代码(market=HK)、美股代码(market=US);港股 / 美股必须传 market",
-    dataSizes: "单只股票的行情、档案几 KB;全市场榜单(涨停池、龙虎榜、行业对比、批量行情)100–200 KB;板块资金流接近 1 MB。",
+    dataSizes: "单只股票的行情、档案几 KB;批量行情和新闻 100–200 KB。",
     boundaries: "VR 不给买卖建议、目标价或评级。",
   },
   lexicon: FINANCE_LEXICON,

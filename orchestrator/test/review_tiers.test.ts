@@ -173,142 +173,15 @@ test("视图已注册;日期必须是真实的 YYYY-MM-DD,refresh 只认 1", asy
   } finally { cleanup(ctx); }
 });
 
-test("涨停分档:当天和前两个交易日的池、同花顺标签;收盘后再开用缓存,重新取只重取当天", async () => {
+test("涨停分档不再取涨停池", async () => {
   const ctx = fakeCtx();
   try {
-    const D = "2026-01-08";
-    ctx.setCfg({
-      klines: { sh000002: ["2026-01-02", "2026-01-05", "2026-01-06", "2026-01-07", D] },
-      pools: {
-        "20260108": [zt("600001", "半导体"), zt("600002", "半导体", 3), zt("688001", "半导体"), zt("300001", "半导体", 2),
-          ...many("6001", "汽车零部件", 3), ...many("6002", "光伏设备", 3), ...many("6003", "电力", 2),
-          zt("600400", "银行"), zt("600500", ""), zt("600001", "重复"), zt("60000", "坏代码")],
-        "20260107": [...many("6011", "半导体", 2), ...many("6012", "汽车零部件", 2)],
-        "20260106": [...many("6021", "半导体", 3), ...many("6022", "汽车零部件", 1), ...many("6023", "光伏设备", 2)],
-      },
-      reasons: { [D]: [{ code: "600001", reason: "芯片+存储" }, { code: "600002", reason: "芯片+先进封装+存储" }, { code: "688001", reason: "芯片" }, { code: "300001", reason: "存储+芯片" }] },
-    });
-    const NOW = "2026-01-08T08:00:00Z";
-    const r = await run(ctx, { date: D }, NOW);
-    assert.deepEqual([r.date, r.prev_dates, r.total, r.gaps, r.cached, r.source], [D, ["2026-01-07", "2026-01-06"], 14, [], false, TIERS_SOURCE]);
-    assert.deepEqual(r.groups.map((g) => [g.industry, g.tier, g.today, g.prev]), [
-      ["半导体", "mainline", 4, [2, 3]],
-      ["光伏设备", "today", 3, [0, 2]],
-      ["汽车零部件", "today", 3, [2, 1]],
-      ["电力", "scattered", 2, [0, 0]],
-      ["未分类", "single", 1, [0, 0]],
-      ["银行", "single", 1, [0, 0]],
-    ]);
-    assert.deepEqual(r.groups[0]!.stocks.map((s) => [s.symbol, s.boards]), [["600002", 3], ["300001", 2], ["600001", 1], ["688001", 1]]);
-    assert.deepEqual(r.groups[0]!.tags, [{ tag: "芯片", count: 4 }, { tag: "存储", count: 3 }, { tag: "先进封装", count: 1 }]);
-    assert.deepEqual(r.groups[0]!.stocks[0]!.tags, ["芯片", "先进封装", "存储"]);
-    assert.deepEqual(r.tiers.map((t) => [t.id, t.industries, t.stocks]), [["mainline", 1, 4], ["today", 2, 6], ["scattered", 1, 2], ["single", 2, 2]]);
-    assert.ok(r.fetched_at);
-    assert.equal(complianceGate(JSON.stringify(r)).ok, true);
-    // 取数:三天的池各一次,标签一次(只要当天),指数日 K 一次、参数和异动接近度一样(100 根,共用缓存)
-    const c1 = ctx.calls();
-    assert.deepEqual(eps(c1, "em_zt_pool").map((c) => c.args.date).sort(), ["20260106", "20260107", "20260108"]);
-    assert.deepEqual(eps(c1, "ths_hot_reason").map((c) => c.args.date), [D]);
-    assert.deepEqual(eps(c1, "tx_kline").map((c) => [c.sym, c.args.count]), [["sh000002", 100]]);
-    assert.equal(c1.length, 5);
-    // 再开一次:全用缓存(过去的日子是收盘后取的,不重取)
-    const r2 = await run(ctx, { date: D }, NOW);
-    assert.equal(ctx.calls().length, 5);
-    assert.equal(r2.cached, true);
-    assert.deepEqual(r2.groups, r.groups);
-    // 重新取:只重取当天的池和标签,前两天的池、指数日 K 照用缓存
-    const r3 = await run(ctx, { date: D, refresh: "1" }, NOW);
-    assert.deepEqual(ctx.calls().slice(5).map((c) => `${c.ep} ${c.args.date}`).sort(), ["em_zt_pool 20260108", `ths_hot_reason ${D}`]);
-    assert.equal(r3.cached, false);
+    const r = await run(ctx, { date: "2026-01-08" }, "2026-01-08T08:00:00Z");
+    assert.equal(r.date, "2026-01-08");
+    assert.deepEqual(r.prev_dates, [null, null]);
+    assert.equal(r.total, null);
+    assert.deepEqual(r.groups, []);
+    assert.deepEqual(r.gaps, ["A 股涨停分档不在这套工作台里"]);
+    assert.deepEqual(ctx.calls(), []);
   } finally { cleanup(ctx); }
-});
-
-test("过去的日子:缓存是那天收盘前(或更早)取的,池还没定,要重取", async () => {
-  const ctx = fakeCtx();
-  try {
-    // 日子在测试机时钟之后 ⇒ 快照的取数时间一定早于那天 15:05
-    const D = "2030-01-09";
-    ctx.setCfg({
-      klines: { sh000002: ["2030-01-07", "2030-01-08", D, "2030-01-10"] },
-      pools: { "20300109": many("6001", "半导体", 3), "20300108": many("6011", "半导体", 2), "20300107": many("6021", "半导体", 2) },
-      reasons: { [D]: [] },
-    });
-    const NOW = "2030-01-10T08:00:00Z";
-    const r = await run(ctx, { date: D }, NOW);
-    assert.deepEqual([r.prev_dates, r.groups.map((g) => g.tier)], [["2030-01-08", "2030-01-07"], ["mainline"]]);
-    assert.equal(ctx.calls().length, 5);
-    const r2 = await run(ctx, { date: D }, NOW);
-    assert.deepEqual(ctx.calls().slice(5).map((c) => `${c.ep} ${c.args.date}`).sort(),
-      ["em_zt_pool 20300107", "em_zt_pool 20300108", "em_zt_pool 20300109", `ths_hot_reason ${D}`], "三天的池和标签重取,指数日 K 照用缓存");
-    assert.equal(r2.cached, false);
-  } finally { cleanup(ctx); }
-});
-
-test("过去的日子:缓存是那天北京时间 15:05 以后取的照用,之前取的重取", async () => {
-  const ctx = fakeCtx();
-  try {
-    const D = "2030-01-09";
-    // 预先放好快照(取数时间各不相同),假取数器那边给的是另一份数据 ⇒ 用没用缓存一看便知
-    const put = (endpoint: string, args: Record<string, string>, at: string, doc: unknown) => {
-      const name = `raw/pre_${endpoint}_${Object.values(args)[0]}.json`;
-      fs.mkdirSync(path.join(ctx.dataRoot, "mcp", "default", "raw"), { recursive: true });
-      fs.writeFileSync(path.join(ctx.dataRoot, "mcp", "default", name), JSON.stringify(doc));
-      const key = snapshotKey(endpoint, "", args);
-      const payload = { envelope: { status: "ok", evidence: [{ field: "n", value: 1, raw_ref: name }] }, exit_code: 0, out_dir: "mcp/default", duration_ms: 1, stderr_tail: "", cached: false, fetched_at: at };
-      fs.mkdirSync(path.join(ctx.dataRoot, "snapshots"), { recursive: true });
-      fs.writeFileSync(path.join(ctx.dataRoot, "snapshots", `${key}.json`), JSON.stringify({ schema: SNAPSHOT_SCHEMA, key, endpoint, symbol: "", fetched_at: at, payload }));
-    };
-    const poolDoc = (rows: Row[]) => ({ data: { pool: rows } });
-    put("em_zt_pool", { date: "20300109" }, "2030-01-09T06:00:00.000Z", poolDoc(many("6001", "半导体", 2)));   // 14:00,池还没定
-    put("em_zt_pool", { date: "20300108" }, "2030-01-08T07:10:00.000Z", poolDoc(many("6011", "半导体", 2)));   // 15:10,照用
-    put("em_zt_pool", { date: "20300107" }, "2030-01-07T07:03:00.000Z", poolDoc([]));                          // 15:03,还没到 15:05,重取
-    put("ths_hot_reason", { date: D }, "2030-01-09T08:00:00.000Z", { data: [{ code: "600100", reason: "缓存里的标签" }] });
-    ctx.setCfg({
-      klines: { sh000002: ["2030-01-07", "2030-01-08", D] },
-      pools: { "20300109": many("6001", "半导体", 3), "20300108": [], "20300107": many("6021", "半导体", 2) },
-      reasons: { [D]: [] },
-    });
-    const r = await run(ctx, { date: D }, "2030-01-10T08:00:00Z");
-    assert.deepEqual(eps(ctx.calls(), "em_zt_pool").map((c) => c.args.date).sort(), ["20300107", "20300109"]);
-    assert.deepEqual(eps(ctx.calls(), "ths_hot_reason"), []);
-    assert.deepEqual(r.groups.map((g) => [g.industry, g.tier, g.today, g.prev, g.tags]), [["半导体", "mainline", 3, [2, 2], [{ tag: "缓存里的标签", count: 1 }]]]);
-  } finally { cleanup(ctx); }
-});
-
-test("没取到的如实写:前一天的池、同花顺标签、指数日 K;当天的池空的或没取到就不分档", async () => {
-  const D = "2026-01-08";
-  const NOW = "2026-01-08T08:00:00Z";
-  const KL = { sh000002: ["2026-01-05", "2026-01-06", "2026-01-07", D] };
-  let ctx = fakeCtx();
-  try {
-    ctx.setCfg({ klines: KL, fail: ["20260107"], ths_fail: [D], pools: { "20260108": [...many("6001", "半导体", 3), ...many("6002", "电力", 2)], "20260106": many("6021", "半导体", 3) } });
-    const r = await run(ctx, { date: D }, NOW);
-    assert.deepEqual(r.groups.map((g) => [g.industry, g.tier, g.prev, g.note, g.tags]), [
-      ["半导体", "today", [null, 3], "前两个交易日的涨停池没取全,分不出是不是连续", []],
-      ["电力", "scattered", [null, 0], "", []],
-    ]);
-    assert.deepEqual(r.gaps, ["2026-01-07 的涨停池没取到(eastmoney HTTP 502),「连续集中」分不出来", "同花顺题材标签没取到,只按东财行业分"]);
-  } finally { cleanup(ctx); }
-
-  ctx = fakeCtx();
-  try {
-    ctx.setCfg({ pools: { "20260108": many("6001", "半导体", 3) } });
-    const r = await run(ctx, { date: D }, NOW);
-    assert.deepEqual([r.prev_dates, r.groups.map((g) => [g.tier, g.prev, g.note])], [[null, null], [["today", [null, null], "前两个交易日的涨停池没取全,分不出是不是连续"]]]);
-    assert.deepEqual(r.gaps, ["前两个交易日没找到(上证A股指数日 K 没取到),「连续集中」分不出来"]);
-    assert.deepEqual(eps(ctx.calls(), "em_zt_pool").map((c) => c.args.date), ["20260108"], "找不到前两天就不去取");
-  } finally { cleanup(ctx); }
-
-  for (const [cfg, first] of [
-    [{ klines: KL, pools: { "20260108": null } }, `${D} 的涨停池是空的(盘前、休市日或日期不对时如此),没法分档`],
-    [{ klines: KL, fail: ["20260108"] }, `${D} 的涨停池没取到(eastmoney HTTP 502),没法分档`],
-  ] as [Cfg, string][]) {
-    ctx = fakeCtx();
-    try {
-      ctx.setCfg(cfg);
-      const r = await run(ctx, { date: D }, NOW);
-      assert.deepEqual([r.total, r.groups, r.gaps[0]], [null, [], first]);
-      assert.deepEqual(r.tiers.map((t) => t.industries + t.stocks), [0, 0, 0, 0]);
-    } finally { cleanup(ctx); }
-  }
 });

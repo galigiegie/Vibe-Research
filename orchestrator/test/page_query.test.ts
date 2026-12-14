@@ -89,7 +89,7 @@ test("备用端点也必须存在于注册表,且不吃上下文(否则备源按
       assert.ok(b.fallback.note.length >= 10, `${name}.${b.id} 备源要写清口径差在哪`);
     }
   }
-  assert.ok(n > 0, "一个备源都没核到");
+  assert.equal(n, 0, "A 股备源已撤,页面查询不应再声明 fallback");
 });
 
 test("🔴 上下文注入是**按块**的:不吃那个参数的端点不许被硬塞(第一版就是这么把一屏全弄 missing 的)", () => {
@@ -170,7 +170,9 @@ test("🔴 页面注入的上下文参数,改名后必须是该端点函数真�
   assert.equal(r.status, 0, `签名导出失败:${(r.stderr || "").slice(-300)}`);
   const sigs = JSON.parse(r.stdout) as Record<string, { module: string; params?: string[]; var_kw?: boolean; error?: string }>;
   const ctxDef = currentPlugin().pageContext;
-  assert.ok(ctxDef, "垂类要声明 pageContext");
+  const injectBlocks = Object.values(currentPlugin().pageQueries ?? {}).reduce((n, def) => n + def.blocks.filter((b) => b.injectContext).length, 0);
+  if (!ctxDef && injectBlocks === 0) return;
+  assert.ok(ctxDef, "有吃上下文的块就必须声明 pageContext");
 
   // 🔴 先断言探针真解析出了键 —— 空数组会让下面的循环空转,棘轮"全绿"却什么都没查
   assert.ok(INJECTED_KEYS.length > 0, "pageContext.resolve 没产出任何注入键(探针信封的形状可能与实现漂移了)");
@@ -195,6 +197,6 @@ test("🔴 页面注入的上下文参数,改名后必须是该端点函数真�
       }
     }
   }
-  assert.ok(checked > 0, "一个吃上下文的块都没核到 —— 这条棘轮什么都没查");
+  if (injectBlocks > 0) assert.ok(checked > 0, "一个吃上下文的块都没核到 —— 这条棘轮什么都没查");
   assert.deepEqual(problems, [], problems.join("\n"));
 });

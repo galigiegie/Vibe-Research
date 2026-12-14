@@ -414,16 +414,14 @@ def test_every_mapper_handles_empty_frame(tmp_path, name):
 # ---------- 注册表 ----------
 def test_ported_endpoints_stay_out_of_research_stage_plan():
     eps = [e for e in _reg()["endpoints"] if e.get("mapper_module") == "mappers_astock"]
-    assert len(eps) == 34  # 2026-10-10 删掉和在用源重复的新浪研报、深交所交易日历
+    assert len(eps) == 1  # 留下全球宏观日历;A 股移植端点已从注册表移除
     assert all(e["stages"] == {} and e["compliance"] == "cn-public" and e["module"] in ("astock_ported", "astock_defaults", "em_events") for e in eps)
 
 
 def test_dead_tdx_market_commands_stay_removed():
     # 2026-10-10 删掉通达信 K 线 / 五档 / 逐笔(2026-09 起服务器不给数,上游 #52);上游 a-stock-data 仍留档,对账时别重新登记
     by = {e["id"]: e for e in _reg()["endpoints"]}
-    assert not {"tdx_bars", "tdx_quotes", "tdx_transaction"} & set(by)
-    assert {"tx_kline", "tdx_daily_package", "tx_ticks"} <= set(by)
-    assert by["tdx_finance"]["enabled"] is True and by["tdx_f10"]["enabled"] is True
+    assert not {"tdx_bars", "tdx_quotes", "tdx_transaction", "tx_kline", "tdx_daily_package", "tx_ticks", "tdx_finance", "tdx_f10"} & set(by)
 
 
 # ---------- 通达信:财务 / F10 按财务命令验活 ----------
@@ -445,6 +443,7 @@ class FakeTdx:
 
 @pytest.fixture
 def fake_tdx(monkeypatch):
+    pytest.importorskip("mootdx")
     from mootdx import quotes
     monkeypatch.setattr(mootdx_src, "_CLIENTS", {})
     monkeypatch.setattr(mootdx_src, "_probe", lambda ip, port, timeout=2.0: True)

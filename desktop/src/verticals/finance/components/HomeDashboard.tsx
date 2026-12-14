@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 /**
  * 首页上半部分：先看市场和自己的股票，再往下才是对话（Simon 2026-10-09：「大家不会想上来就问问题，而是看自己的股票到底怎么样」）。
  *
- * - 指数条：A 股四大指数 + 美股、港股四个指数，一次请求取齐。三地任一开盘且页面在前台时每 15 秒刷新，其余时间不刷。
+ * - 指数条：美股道指纳指、港股恒生与恒生科技。任一开盘且页面在前台时每 15 秒刷新，其余时间不刷。
  * - 自选、持仓：现价走同一路实时行情（交易时段、页面在前台时每次取完隔 3 秒再取；休市只取一次）。
  * - 持仓的数量和成本来自交易流水重放，盈亏在这里按现价算；金额在隐私模式下遮住，百分比照常显示。
  * 只读：不开始研究、不调模型、不改台账。
@@ -29,7 +29,7 @@ import { cn } from "@/lib/utils";
 const STRIP_MS = 15_000;
 const STRIP_IDLE_MS = 60_000;
 const WATCH_SHOWN = 10;
-const MARKETS = ["CN", "HK", "US"] as const;
+const MARKETS = ["HK", "US"] as const;
 
 const tone = (v: number | null | undefined) =>
   v == null || v === 0 ? "text-muted-foreground" : v > 0 ? "text-danger" : "text-success";
@@ -121,14 +121,13 @@ function MarketStrip({ strip }: { strip: ReturnType<typeof useMarketStrip> }) {
           </button>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4 xl:grid-cols-8">
+      <div className="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
         {data
           ? <>
-            {data.cn.map((i) => <IndexTile key={i.name} name={i.name} tag="A 股" price={i.price} change={i.change_pct} title={i.note} />)}
             {data.global.map((g) => <IndexTile key={g.key} name={g.name} tag={g.region} price={g.price} change={g.change_pct}
               title={g.note || (g.fetched_at ? `取数：${new Date(g.fetched_at).toLocaleString("zh-CN", { hour12: false })}` : undefined)} />)}
           </>
-          : Array.from({ length: 8 }, (_, i) => (
+          : Array.from({ length: 4 }, (_, i) => (
             <div key={i} className="bg-card px-3 py-2 text-[11px] text-muted-foreground">{err ? "未取到" : "加载中…"}<p className="mt-0.5 font-mono text-[15px] leading-6 text-muted-foreground/40">—</p></div>
           ))}
       </div>

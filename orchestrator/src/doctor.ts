@@ -35,8 +35,8 @@ export interface DoctorResult { generated_at: string; repoRoot: string; dataRoot
 
 const MIN_NODE = [22, 18] as const;
 const REQUIRED_SKILLS = ["data-access", "company-research"];
-const PY_IMPORTS = "requests, pandas, lxml, akshare, baostock, mootdx.quotes";
-const NET_PROBE_ENDPOINT = "tx_quote";
+const PY_IMPORTS = "requests, pandas, lxml";
+const NET_PROBE_ENDPOINT = "tx_quotes_batch";
 /**
  * 不扫的目录。
  * 🔴 `payload` / `release` 是**桌面外壳的构建产物**(装配好的载荷、打好的 App)。
@@ -375,13 +375,13 @@ export async function runDoctor(opts: {
   else {
     try {
       const ctx = serviceContext({ repoRoot, python, env });
-      // 用注册表里的零鉴权端点 tx_quote(腾讯)探一次;legacy 脚本端点不经 fetch_endpoint.py,不能用在这里
+      // 用注册表里零鉴权、且不需要代码参数的批量端点探一次连通。
       // 🔴 **必须 fresh**:探针要回答的是"此刻能不能连上",读快照会把历史上的一次成功
       //    报成"当前网络健康" —— 一条彻头彻尾的假诊断(架构评审 arch-r1 §A)。
-      const r = await fetchEndpoint(ctx, { endpoint: NET_PROBE_ENDPOINT, symbol: "300308", session: "doctor", timeout_ms: 60_000, consistency: { mode: "fresh" } });
+      const r = await fetchEndpoint(ctx, { endpoint: NET_PROBE_ENDPOINT, session: "doctor", timeout_ms: 60_000, consistency: { mode: "fresh" } });
       const st = String(r.envelope.status ?? "?");
       const err = Array.isArray(r.envelope.errors) && r.envelope.errors.length ? String((r.envelope.errors[0] as { message?: string })?.message ?? "").slice(0, 120) : "";
-      add({ id: "net", title: "数据源连通", status: st === "ok" || st === "partial" ? "ok" : "warn", detail: `${NET_PROBE_ENDPOINT} 300308 → ${st}(${Math.round(r.duration_ms / 1000)}s${err ? `;${err}` : ""};结果只反映此刻网络与源状态)`, fix: st === "ok" || st === "partial" ? undefined : "检查网络 / 代理;python datasources/health.py 看全量" });
+      add({ id: "net", title: "数据源连通", status: st === "ok" || st === "partial" ? "ok" : "warn", detail: `${NET_PROBE_ENDPOINT} → ${st}(${Math.round(r.duration_ms / 1000)}s${err ? `;${err}` : ""};结果只反映此刻网络与源状态)`, fix: st === "ok" || st === "partial" ? undefined : "检查网络 / 代理;python datasources/health.py 看全量" });
     } catch (e) { add({ id: "net", title: "数据源连通", status: "warn", detail: sub(e instanceof Error ? e.message : String(e)), fix: "检查网络 / 代理;python datasources/health.py 看全量" }); }
   }
 

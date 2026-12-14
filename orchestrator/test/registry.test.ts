@@ -22,12 +22,16 @@ test("用户端点目录与当前注册表逐项一致，不只验证标题数�
   assert.deepEqual(ids.sort(), reg.endpoints.map(endpoint => endpoint.id).sort());
 });
 
-test("注册表可读;core 计划与 Phase 0 stageScripts() 完全一致;关键端点一致", () => {
+test("注册表可读;A 股 core 计划为空(这些端点已撤);无注册表时仍回退 Phase 0 常量", () => {
   const reg = loadRegistry(REPO);
-  assert.ok(reg && reg.endpoints.length > 80, "注册表应已接入 80+ 端点");
-  assert.deepEqual(buildStagePlan(reg!, stages(), { market: "SZ", scope: "core" }), stageScripts());
-  assert.deepEqual(criticalScripts(reg!, { market: "SZ", scope: "core" }), packCriticalScripts());
-  assert.deepEqual(criticalScripts(reg!, { market: "SZ", scope: "full" }), packCriticalScripts());
+  assert.ok(reg && reg.endpoints.length > 40, "注册表应仍有美股 / 港股 / 全球端点");
+  const empty = buildStagePlan(reg!, stages(), { market: "SZ", scope: "core" });
+  for (const s of stages()) {
+    assert.deepEqual(empty[s].required, []);
+    assert.deepEqual(empty[s].optional, []);
+  }
+  assert.deepEqual(criticalScripts(reg!, { market: "SZ", scope: "core" }), []);
+  assert.deepEqual(criticalScripts(reg!, { market: "SZ", scope: "full" }), []);
 });
 
 test("🔴 关键端点按区域过滤:别区域的关键端点不进本次清单(否则「关键数据全挂 → failed」永远判不成立)", () => {
@@ -38,7 +42,7 @@ test("🔴 关键端点按区域过滤:别区域的关键端点不进本次清�
   for (const id of packCriticalScripts()) assert.ok(!us.includes(id), `${id} 是 A 股关键脚本,不该进美股清单`);
   // makeConfig 用的就是这把尺
   assert.deepEqual(makeConfig({ symbol: "AAPL", market: "US", repoRoot: REPO, runId: "t-reg-us" }).criticalScripts, us);
-  assert.deepEqual(makeConfig({ symbol: "300308", market: "SZ", repoRoot: REPO, runId: "t-reg-sz" }).criticalScripts, packCriticalScripts());
+  assert.deepEqual(makeConfig({ symbol: "300308", market: "SZ", repoRoot: REPO, runId: "t-reg-sz" }).criticalScripts, []);
   // core 作用域:港美股只进 legacy 之外标了 core:true 的端点;没标的(比如 yahoo 的其他端点)不进
   const plan = buildStagePlan(reg, stages(), { market: "US", scope: "core" });
   assert.deepEqual(plan.profile.required, ["global_quote_ref", "em_global_profile"]);
@@ -55,16 +59,13 @@ test("🔴 关键端点按区域过滤:别区域的关键端点不进本次清�
 test("full 计划:必需项不变,只增加可选端点;美股 / 港股端点不进 A 股计划;禁用端点排除", () => {
   const reg = loadRegistry(REPO)!;
   const full = buildStagePlan(reg, stages(), { market: "SZ", scope: "full" });
-  for (const s of stages()) {
-    assert.deepEqual(full[s].required, stageScripts()[s].required, `${s} required 不得变`);
-    for (const id of stageScripts()[s].optional) assert.ok(full[s].optional.includes(id));
-  }
-  assert.ok(full.profile.optional.includes("em_concept_blocks"));
-  assert.ok(full.risk.optional.includes("cninfo_announcements"));
+  for (const s of stages()) assert.deepEqual(full[s].required, [], `${s} 不再有 A 股必需端点`);
+  assert.ok(full.risk.optional.includes("tw_monthly_revenue"));
+  assert.ok(full.risk.optional.includes("techmeme_headlines"));
   const byId = endpointsById(reg);
-  for (const s of stages()) for (const id of [...full[s].required, ...full[s].optional]) assert.ok(byId[id].market.includes("CN"), `${id} 不是 CN 端点却进了 A 股计划`);
-  const reg2 = { ...reg, endpoints: reg.endpoints.map((e) => (e.id === "em_concept_blocks" ? { ...e, enabled: false } : e)) };
-  assert.ok(!buildStagePlan(reg2, stages(), { market: "SZ", scope: "full" }).profile.optional.includes("em_concept_blocks"));
+  for (const s of stages()) for (const id of [...full[s].required, ...full[s].optional]) assert.ok(byId[id].market.includes("CN"), `${id} 不是 CN 端点却进了 CN 计划`);
+  const reg2 = { ...reg, endpoints: reg.endpoints.map((e) => (e.id === "tw_monthly_revenue" ? { ...e, enabled: false } : e)) };
+  assert.ok(!buildStagePlan(reg2, stages(), { market: "SZ", scope: "full" }).risk.optional.includes("tw_monthly_revenue"));
   const us = buildStagePlan(reg, stages(), { market: "US", scope: "full" });
   assert.deepEqual(us.profile.required, ["global_quote_ref", "em_global_profile"]);
   for (const s of stages()) for (const id of [...us[s].required, ...us[s].optional]) assert.ok(byId[id].market.includes("US"), `${id} 不是美股端点却进了美股计划`);
@@ -84,11 +85,14 @@ test("fetchArgv:legacy 走脚本自身;其余走 fetch_endpoint.py;symbol_kind=n
 test("makeConfig:默认 core(硬测试 / 旧行为);full 才接入注册表端点;无注册表的仓库回退常量", () => {
   const c1 = makeConfig({ symbol: "300308", market: "SZ", repoRoot: REPO, runId: "t-reg-1" });
   assert.equal(c1.endpointScope, "core");
-  assert.deepEqual(c1.stagePlan, stageScripts());
+  for (const s of stages()) {
+    assert.deepEqual(c1.stagePlan[s].required, []);
+    assert.deepEqual(c1.stagePlan[s].optional, []);
+  }
   assert.ok(c1.registryVersion);
   const c2 = makeConfig({ symbol: "300308", market: "SZ", repoRoot: REPO, runId: "t-reg-2", endpointScope: "full" });
   assert.ok(c2.stagePlan.risk.optional.length > stageScripts().risk.optional.length);
-  assert.deepEqual(c2.criticalScripts, packCriticalScripts());
+  assert.deepEqual(c2.criticalScripts, []);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vra-noreg-"));
   const c3 = makeConfig({ symbol: "300308", market: "SZ", repoRoot: tmp, runId: "t-reg-3", endpointScope: "full" });
   assert.deepEqual(c3.stagePlan, stageScripts());

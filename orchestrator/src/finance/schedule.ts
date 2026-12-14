@@ -1,11 +1,8 @@
 /**
- * 金融垂类的**定时任务**:按北京时间、只在 A 股交易日跑,结果进收件箱 / 推送(机制在 Core `notify.ts`)。
+ * 金融垂类的**定时任务**:时刻仍按北京时间触发,是否开市按美东周末判断。
  *
- * 三个任务都**只报事实**:指数涨跌、涨停家数、资金流前几名、自选的涨跌和新公告标题、到期的判据和期间公告。
- * 🔴 不写「建议关注」「可以买」一类的话,不给评分 —— 推送是事实摘要 + 本机链接,判断留给用户回到页面上看。
- *
- * 门判定:周末直接不跑(不联网);工作日查交易日历,`is_today_trading_day` 那条证据的日期必须就是今天,
- * 对不上或取不到一律 unavailable —— Core 会当天不跑并说明,不把「查不到」当成「开市」。
+ * 任务只报事实:自选涨跌、到期的判据。不写买卖建议,不评分。
+ * 门判定:美东周末不跑,不联网查交易日历(A 股交易日历已不在这套数据里)。
  */
 import type { GateResult, JobContext, JobResult, NotifyMessage, ScheduleDef } from "../notify.ts";
 import { fetchEndpoint, ledgerList, pageQuery, type PageResult } from "../service.ts";
@@ -56,9 +53,9 @@ const yi = (yuan: number) => `${yuan > 0 ? "+" : ""}${(yuan / 1e8).toFixed(1)} �
 
 // ---------------------------------------------------------------- 门判定
 
-/** 计划时区下是星期几(0 = 周日) */
-function weekdayOf(now: Date): number {
-  const w = new Intl.DateTimeFormat("en-US", { timeZone: SCHEDULE_TZ, weekday: "short" }).format(now);
+/** 指定时区下是星期几(0 = 周日) */
+function weekdayIn(now: Date, timeZone: string): number {
+  const w = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(now);
   return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(w);
 }
 
@@ -74,11 +71,9 @@ export function gateFromCalendar(env: unknown, day: string): GateResult {
 }
 
 async function financeGate(g: { ctx: JobContext["ctx"]; day: string; now: Date; signal: AbortSignal }): Promise<GateResult> {
-  const wd = weekdayOf(g.now);
+  const wd = weekdayIn(g.now, "America/New_York");
   if (wd === 0 || wd === 6) return { status: "closed", reason: "周末休市" };
-  // 日历端点要一个主体,只用来定位市场(与每日复盘页同一个写法)
-  const r = await fetchEndpoint(g.ctx, { endpoint: "fetch_trade_calendar", symbol: "300308", consistency: { mode: "fresh" }, signal: g.signal });
-  return gateFromCalendar(r.envelope, g.day);
+  return { status: "open" };
 }
 
 // ---------------------------------------------------------------- 收盘摘要
@@ -189,6 +184,7 @@ export function watchMessage(
   fresh: Announcement[],
   annFailed: string[],
   annSkipped: number,
+  filings: "on" | "off" = "on",
 ): NotifyMessage {
   const names = new Map(watch.map((w) => [w.symbol, w.name]));
   const got = new Map<string, { name: string; c: number; period: string }>();
@@ -207,6 +203,9 @@ export function watchMessage(
   }
   const missing = watch.map((w) => w.symbol).filter((s) => !got.has(s));
   if (missing.length) lines.push(`没取到行情:${missing.slice(0, 8).map(label).join("、")}${missing.length > 8 ? ` 等 ${missing.length} 只` : ""}`);
+  if (filings === "off") {
+    return { title: `自选变化 ${day}`, lines, link: "/my-stocks?tab=watch", dedupeKey: `watch_changes:${day}` };
+  }
   if (fresh.length) {
     lines.push(`新公告 ${fresh.length} 条:`);
     // 公告标题本身多以「公司名:」开头,前面已经写了名字,去掉重复的那段
@@ -242,8 +241,6 @@ async function watchChanges(j: JobContext): Promise<JobResult> {
   if (!watch.length) return { messages: [], note: "自选为空,没有可看的" };
 
   const prev = (j.state && typeof j.state === "object" ? j.state : {}) as WatchState;
-  const lastRun = prev.since ?? j.day;
-  const sinceOf = (s: string) => prev.behind?.[s] ?? lastRun;
   // 行情每 50 只一批(审计第三轮 B5):一次传 51 只会被参数校验整批拒掉,所有自选都显示「没取到行情」。
   // 一批失败不影响别的批;失败的那几只照常列进「没取到行情」
   const batches: (typeof watch)[] = [];
@@ -254,67 +251,28 @@ async function watchChanges(j: JobContext): Promise<JobResult> {
   const quotes = quoteOk.length ? { evidence: quoteOk.flatMap((e) => evs(e)) } : undefined;
   const quoteBatchFailed = quoteEnvs.length - quoteOk.length;
 
-  const cn = watch.filter((w) => /^\d{6}$/.test(w.symbol));
-  const checked = cn.slice(0, ANN_SYMBOLS_MAX);
-  const seen: Record<string, string[]> = { ...(prev.seen ?? {}) };
-  const fresh: Announcement[] = [];
-  const failed: string[] = [];
-  // 公告没查成功、或这次没查到(超过 ANN_SYMBOLS_MAX)的,检查起点不推进;查成功的才从 behind 里去掉
-  const behind: Record<string, string> = {};
-  for (const w of cn.slice(ANN_SYMBOLS_MAX)) behind[w.symbol] = sinceOf(w.symbol);
-  await pool(checked, ANN_CONCURRENCY, async (w) => {
-    const since = sinceOf(w.symbol);
-    try {
-      // legacy 脚本不接受参数,默认取最近 30 条
-      const r = await fetchEndpoint(j.ctx, { endpoint: "fetch_announcements", symbol: w.symbol, consistency: { mode: "fresh" }, signal: j.signal });
-      const env = r.envelope as Env;
-      if (env.status === "failed") { failed.push(w.symbol); behind[w.symbol] = since; return; }
-      const rows = evs(env).filter((e) => e.field === "announcement_title" && e.record_key && typeof e.value === "string" && e.period);
-      const known = new Set(seen[w.symbol] ?? []);
-      for (const e of rows) if (!known.has(e.record_key!) && e.period! >= since) fresh.push({ symbol: w.symbol, key: e.record_key!, title: String(e.value), date: e.period! });
-      seen[w.symbol] = [...new Set([...rows.map((e) => e.record_key!), ...(seen[w.symbol] ?? [])])].slice(0, SEEN_KEEP);
-    } catch {
-      failed.push(w.symbol);
-      behind[w.symbol] = since;
-    }
-  });
-  if (!quotes && failed.length === checked.length && checked.length) throw new Error("行情和公告都没取到");
-  fresh.sort((a, b) => b.date.localeCompare(a.date) || a.symbol.localeCompare(b.symbol));
-  const msg = watchMessage(j.day, watch, quotes, fresh, failed, cn.length - checked.length);
+  if (!quotes) throw new Error("行情没取到");
+  const msg = watchMessage(j.day, watch, quotes, [], [], 0, "off");
   if (quoteBatchFailed && batches.length > 1) msg.lines.push(`行情分 ${batches.length} 批取(每批最多 ${QUOTE_BATCH} 只),其中 ${quoteBatchFailed} 批没取到`);
-  // 离交易所异常波动标准较近的附在后面;算不出来只写一句,不让整条提醒失败。
-  // 动态导入:abnormal.ts 反过来要用本文件的 pool / failedNote,静态互相导入容易在加载顺序上出事
-  try {
-    const { abnormalWatch, abnormalLines } = await import("./abnormal.ts");
-    msg.lines.push(...abnormalLines(await abnormalWatch(j.ctx, { refresh: "1" }, j.signal)));
-  } catch (e) {
-    if (j.signal.aborted) throw e;
-    msg.lines.push("异动接近度这次没算出来");
-  }
   return {
     messages: [msg],
-    state: { since: j.day, seen, behind } satisfies WatchState,
+    state: { since: j.day, seen: prev.seen ?? {}, behind: {} } satisfies WatchState,
   };
 }
 
 export const FINANCE_SCHEDULE: ScheduleDef = {
   timeZone: SCHEDULE_TZ,
-  gateNote: "按北京时间,只在 A 股交易日运行(周末、节假日不跑);交易日历取不到时当天不运行,并在收件箱说明。",
+  gateNote: "时刻按北京时间。美东周末不运行;不查 A 股交易日历。",
   gate: financeGate,
   jobs: [
     {
-      id: "close_digest", label: "收盘摘要", at: "15:40", defaultEnabled: true,
-      description: "A 股收盘后:主要指数涨跌、涨停 / 炸板 / 跌停家数、最高连板、主力资金净流入和净流出前三的行业、龙虎榜上榜数。只列事实。",
-      run: closeDigest,
-    },
-    {
       id: "watch_changes", label: "自选变化", at: "16:15", defaultEnabled: true,
-      description: "自选里每只的当日涨跌(港美股标出行情日)、A 股自选上次以来的新公告标题,以及离交易所异常波动标准较近的(按规则推算,以交易所公告为准)。只列事实。",
+      description: "自选里每只的当日涨跌(港美股标出行情日)。只列事实。",
       run: watchChanges,
     },
     {
       id: "verdict_due", label: "判据到期", at: "16:30", defaultEnabled: true,
-      description: "台账里的裁决点 / 证伪条件到了日子,列出写下以来的公司公告标题(A 股),提醒回来标记兑现与否。周末到期的下一个交易日提醒。",
+      description: "台账里的裁决点 / 证伪条件到了日子,提醒回来标记兑现与否。周末到期的下一个交易日提醒。",
       // 箭头包一层:verdicts.ts 反过来引用本文件,直接写函数名在加载顺序颠倒时会读到未初始化的绑定
       run: (j) => verdictDue(j),
     },

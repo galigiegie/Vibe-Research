@@ -239,7 +239,8 @@ test("数据日历规则:台系月营收下一档 = 最新资料期 +1 月,期�
 
 test("大宗温度计:storage_memory 标签只挂 DRAM,光模块股不被 DRAM 污染;期货挂 ai_compute;两标签同时命中时端点并集", () => {
   const table = loadIndustryTags(repoRoot)!;
-  assert.ok(table.tags.storage_memory && table.tags.ai_compute.thermometers.includes("cn_commodity_futures"));
+  assert.ok(table.tags.storage_memory && table.tags.ai_compute.thermometers.includes("gpu_rent_thermometer") && table.tags.ai_compute.thermometers.includes("tw_monthly_revenue"));
+  assert.ok(!table.tags.ai_compute.thermometers.includes("cn_commodity_futures"));
   const eps = { cn_commodity_futures: { industry_tags: ["ai_compute"] }, dram_spot_thermo: { industry_tags: ["storage_memory"] }, tw_monthly_revenue: { industry_tags: ["ai_compute"] }, fetch_quote: {} };
   const all = Object.keys(eps);
   // 中际旭创式(光模块 / CPO / 算力)→ 只 ai_compute:拿期货,不拿 DRAM

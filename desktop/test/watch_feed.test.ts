@@ -21,12 +21,8 @@ test("关注股资讯逐只取：取到空、取失败分开记（审计 C8）",
 
 test("资讯页：全部没取到当错误（有存档留存档），部分没取到列出缺口；只有真取到空才写「近期暂无」", () => {
   const page = readFileSync(new URL("../src/verticals/finance/pages/Intel.tsx", import.meta.url), "utf8");
-  assert.equal((page.match(/if \(g\.failed\.length === cs\.length\) throw new Error\(allFailedMessage/g) ?? []).length, 2, "公告、新闻都要");
-  assert.ok(!/\.catch\(\(\) => \(\{ c, a: \[\]/.test(page), "不再把失败吞成空数组");
-  assert.match(page, /另有 \{failed\.length\} 只这次没取到\{what\}/);
-  assert.match(page, /取到的 \$\{codes\.length - failed\.length\} 只/);
+  assert.equal((page.match(/allFailedMessage/g) ?? []).length, 0, "资讯页不再拉 A 股公告和新闻");
   assert.match(page, /cur\.error\s*\n?\s*\? <p[^>]*>这个赛道这次没取到/);
-  assert.match(page, /\) : err && !data \? null : rows\.length === 0 \? \(/, "全部没取到、没有存档时不写「近期暂无」（审计第二轮 C8）");
   assert.match(page, /另有 \{cur\.failedSources\} 个来源这次没取到/);
 });
 

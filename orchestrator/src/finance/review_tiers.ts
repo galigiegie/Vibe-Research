@@ -10,11 +10,7 @@
  * 界面另按连板数数出梯队(几只首板、几只 2 板…),看这个行业是只有一只孤零零的高标,还是有一层层跟着的。
  * 没做的:板块内「头号股贡献占比」(按市值的龙头集中度)—— 要板块成分和市值全表,东财列表接口 2026-09 起取不到。
  */
-import { localClock } from "../notify.ts";
-import { fetchEndpoint, ServiceError, type ServiceContext } from "../service.ts";
-import { klineBars } from "./abnormal.ts";
-import { readRawDoc } from "./candidates.ts";
-import { SCHEDULE_TZ, failedNote } from "./schedule.ts";
+import { ServiceError, type ServiceContext } from "../service.ts";
 
 export type TierId = "mainline" | "today" | "scattered" | "single";
 
@@ -59,10 +55,6 @@ export interface ReviewTiersResult {
 
 export const TIERS_SOURCE = "东财涨停池(按东财行业归类)、同花顺强势股题材标签";
 const UNCLASSIFIED = "未分类";
-/** 当天的池盘中会变:缓存最多用 5 分钟;过去的日子收盘后就不变了 */
-const TODAY_MAX_AGE_MS = 5 * 60 * 1000;
-const PAST_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
-const CLOSE_HM = "15:05";
 
 /** 东财 fbt 是 HMMSS 的整数(92500 = 09:25:00);集合竞价到收盘以外、或分秒不合法的给 null */
 export function sealTime(v: unknown): string | null {
@@ -138,82 +130,23 @@ export function buildTiers(today: ZtStock[], prev: [ZtStock[] | null, ZtStock[] 
   return groups.sort((a, b) => order.get(a.tier)! - order.get(b.tier)! || b.today - a.today || a.industry.localeCompare(b.industry, "zh-CN"));
 }
 
-const compact = (d: string) => d.replace(/-/g, "");
-
 export async function reviewTiers(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<ReviewTiersResult> {
   const date = query.date ?? "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
     throw new ServiceError("bad_query", "date 要写成 YYYY-MM-DD");
   }
   if (query.refresh !== undefined && query.refresh !== "1") throw new ServiceError("bad_query", "refresh 只能是 1");
-  const clock = localClock(now, SCHEDULE_TZ);
-  const gaps: string[] = [];
-  const fetchedAt: string[] = [];
-  let cached = false;
-
-  /** 取一个端点;缓存是那天收盘前取的(池还没定)就重新取 */
-  const get = async (endpoint: string, args: Record<string, unknown>, day: string, symbol?: string) => {
-    const fresh = query.refresh === "1" && day === date;
-    const live = day >= clock.day;
-    const consistency = fresh ? { mode: "fresh" as const } : { mode: "prefer_cache" as const, max_age_ms: live ? TODAY_MAX_AGE_MS : PAST_MAX_AGE_MS };
-    let r = await fetchEndpoint(ctx, { endpoint, symbol, args, consistency, signal });
-    if (r.cached && !live) {
-      const at = localClock(new Date(r.fetched_at), SCHEDULE_TZ);
-      if (at.day < day || (at.day === day && at.hm < CLOSE_HM)) r = await fetchEndpoint(ctx, { endpoint, symbol, args, consistency: { mode: "fresh" }, signal });
-    }
-    return r;
-  };
-  const docOf = (r: { envelope: unknown; out_dir: string }) => {
-    const evs = (r.envelope as { evidence?: { raw_ref?: unknown }[] })?.evidence;
-    const ref = (Array.isArray(evs) ? evs : []).map((e) => (typeof e?.raw_ref === "string" ? e.raw_ref : "")).find(Boolean);
-    return ref ? readRawDoc(ctx, r.out_dir, ref) : null;
-  };
-  const pool = async (day: string): Promise<{ stocks: ZtStock[] | null; note: string }> => {
-    try {
-      const r = await get("em_zt_pool", { date: compact(day) }, day);
-      const env = r.envelope as { status?: string };
-      if (env?.status === "failed") return { stocks: null, note: failedNote(env) };
-      if (day === date) { fetchedAt.push(r.fetched_at); cached ||= r.cached; }
-      return { stocks: parsePool(docOf(r)), note: "" };
-    } catch (e) {
-      if (signal.aborted) throw e;
-      return { stocks: null, note: e instanceof Error ? e.message.slice(0, 60) : "" };
-    }
-  };
-
-  const [todayPool, reasonDoc, prevDates] = await Promise.all([
-    pool(date),
-    get("ths_hot_reason", { date }, date).then((r) => ((r.envelope as { status?: string })?.status === "failed" ? null : docOf(r))).catch((e) => { if (signal.aborted) throw e; return null; }),
-    // 前两个交易日:从上证A股指数日 K 的日期里找。参数和异动接近度取的一样(100 根),共用一份缓存
-    fetchEndpoint(ctx, { endpoint: "tx_kline", symbol: "sh000002", args: { count: 100 }, consistency: { mode: "prefer_cache", max_age_ms: TODAY_MAX_AGE_MS }, signal })
-      .then((r) => klineBars(ctx, r.envelope, r.out_dir).map((b) => b.date).filter((d) => d < date).slice(-2).reverse())
-      .catch((e) => { if (signal.aborted) throw e; return [] as string[]; }),
-  ]);
-  const prevDays: [string | null, string | null] = [prevDates[0] ?? null, prevDates[1] ?? null];
-  if (!prevDays[0] || !prevDays[1]) gaps.push("前两个交易日没找到(上证A股指数日 K 没取到),「连续集中」分不出来");
-  const prevPools = await Promise.all(prevDays.map((d) => (d ? pool(d) : Promise.resolve({ stocks: null, note: "" }))));
-  prevDays.forEach((d, i) => { if (d && !prevPools[i]!.stocks) gaps.push(`${d} 的涨停池没取到${prevPools[i]!.note ? `(${prevPools[i]!.note})` : ""},「连续集中」分不出来`); });
-  const reasons = parseReasons(reasonDoc);
-  if (!reasonDoc) gaps.push("同花顺题材标签没取到,只按东财行业分");
-
-  let groups: TierGroup[] = [];
-  if (!todayPool.stocks) gaps.unshift(todayPool.note ? `${date} 的涨停池没取到(${todayPool.note}),没法分档` : `${date} 的涨停池是空的(盘前、休市日或日期不对时如此),没法分档`);
-  else groups = buildTiers(todayPool.stocks, [prevPools[0]!.stocks, prevPools[1]!.stocks], reasons);
-
-  fetchedAt.sort();
+  void ctx; void signal;
   return {
     date,
-    prev_dates: prevDays,
-    total: todayPool.stocks ? todayPool.stocks.length : null,
-    groups,
-    tiers: TIERS.map((t) => {
-      const g = groups.filter((x) => x.tier === t.id);
-      return { ...t, industries: g.length, stocks: g.reduce((n, x) => n + x.today, 0) };
-    }),
-    fetched_at: fetchedAt[0] ?? null,
-    cached,
+    prev_dates: [null, null],
+    total: null,
+    groups: [],
+    tiers: TIERS.map((t) => ({ ...t, industries: 0, stocks: 0 })),
+    fetched_at: null,
+    cached: false,
     generated_at: now.toISOString(),
-    gaps,
+    gaps: ["A 股涨停分档不在这套工作台里"],
     source: TIERS_SOURCE,
   };
 }

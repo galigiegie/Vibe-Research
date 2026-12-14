@@ -88,5 +88,5 @@ test("真实操作注册表接受已登记查询、端点与计算，拒绝未�
   await assert.rejects(() => ops.validate(blank, { kind: "calculate", functionId: "missing", args: {} }), TaskRouteError);
   await assert.rejects(() => ops.validate(blank, { kind: "calculate", functionId: "forward_pe", args: { price: "abc", eps_forecast: 2 } }), TaskRouteError);
   await assert.rejects(() => ops.validate(blank, { kind: "calculate", functionId: "forward_pe", args: { price: 10 } }), TaskRouteError);
-  await assert.rejects(() => ops.validate(blank, { kind: "refresh_registered_data", endpointIds: ["tx_quote"], args: { symbol: "../bad" } }), /非法代码/);
+  await assert.rejects(() => ops.validate(blank, { kind: "refresh_registered_data", endpointIds: ["global_quote_ref"], args: { symbol: "../bad" } }), /非法代码/);
 });

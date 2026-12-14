@@ -114,7 +114,7 @@ test("提醒消息:逐条写判据和期间公告,不写建议", () => {
 });
 
 test("注册:判据到期任务排在自选变化之后,视图 verdicts 可用", () => {
-  assert.deepEqual(currentSchedule()!.jobs.map((j) => [j.id, j.at]), [["close_digest", "15:40"], ["watch_changes", "16:15"], ["verdict_due", "16:30"]]);
+  assert.deepEqual(currentSchedule()!.jobs.map((j) => [j.id, j.at]), [["watch_changes", "16:15"], ["verdict_due", "16:30"]]);
   assert.ok(listViews().some((v) => v.id === "verdicts"));
 });
 
@@ -136,7 +136,7 @@ test("整合:到期的带上事实说明;港股 / 没代码分别说明;来源�
   const r = await verdictReview(ctx, {}, new AbortController().signal, now);
   assert.equal(r.today, TODAY);
   assert.deepEqual(r.due.map((d) => [d.statement, d.overdue_days, d.name, d.facts_note]), [
-    ["800G 过半", 7, "中际旭创", "公告没取到"],
+    ["800G 过半", 7, "中际旭创", "A 股公告不在这套工作台里,请自己核对"],
     ["降息落地", 3, "", "这条判据没写代码,没有可对照的公告"],
     ["游戏版号停发", 0, "", "港股 / 美股目前没有逐只公告来源,请自己核对"],
   ]);
@@ -164,8 +164,9 @@ test("公告快照:两小时内的直接用、带上取数时间;更旧的不用
   annSnapshot(ctx, "600519", ANN_MAX_AGE_MS + 60_000, [ann("2026-10-05", "旧快照里的公告")]);
   const r = await verdictReview(ctx, {}, new AbortController().signal, new Date("2026-10-08T09:00:00Z"));
   const by = Object.fromEntries(r.due.map((d) => [d.statement, d]));
-  assert.deepEqual([by["新"]!.facts_total, by["新"]!.facts_fetched_at, by["新"]!.facts_note], [1, fresh, ""]);
-  assert.deepEqual([by["旧"]!.facts_total, by["旧"]!.facts_fetched_at, by["旧"]!.facts_note], [0, null, "公告没取到"]);
+  assert.deepEqual([by["新"]!.facts_total, by["新"]!.facts_note], [0, "A 股公告不在这套工作台里,请自己核对"]);
+  assert.equal(fresh.length > 0, true);
+  assert.deepEqual([by["旧"]!.facts_total, by["旧"]!.facts_fetched_at, by["旧"]!.facts_note], [0, null, "A 股公告不在这套工作台里,请自己核对"]);
 }));
 
 test("定时任务:只报新到期的;同一条不天天推;改了到期日到新日子再报;手动运行列全部", withRoot(async (ctx) => {

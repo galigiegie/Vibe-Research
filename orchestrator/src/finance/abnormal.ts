@@ -269,102 +269,15 @@ export function klineBars(ctx: Pick<ServiceContext, "dataRoot">, env: unknown, o
 
 export async function abnormalWatch(ctx: ServiceContext, query: Record<string, string>, signal: AbortSignal, now = new Date()): Promise<AbnormalResult> {
   if (query.refresh !== undefined && query.refresh !== "1") throw new ServiceError("bad_query", "refresh 只能是 1");
-  const consistency = query.refresh === "1" ? { mode: "fresh" as const } : { mode: "prefer_cache" as const, max_age_ms: MAX_AGE_MS };
-  const gaps: string[] = [];
-  const recs = ledgerList(ctx, "watch").watch ?? [];
-  const seen = new Set<string>();
-  const list: { symbol: string; name: string }[] = [];
-  for (const r of recs) {
-    const s = typeof r.symbol === "string" ? r.symbol : "";
-    if (!s || seen.has(s)) continue;
-    seen.add(s);
-    list.push({ symbol: s, name: typeof r.name === "string" ? r.name : "" });
-  }
-  const label = (m: { symbol: string; name: string }) => (m.name ? `${m.name} ${m.symbol}` : m.symbol);
-  const other = list.filter((m) => !/^\d{6}$/.test(m.symbol));
-  const funds = list.filter((m) => /^\d{6}$/.test(m.symbol) && isCnFundOrBond(m.symbol));
-  const bShares = list.filter((m) => /^\d{6}$/.test(m.symbol) && !isCnFundOrBond(m.symbol) && boardOf(m.symbol) === null);
-  const bse = list.filter((m) => /^\d{6}$/.test(m.symbol) && boardOf(m.symbol) === "bse");
-  let stocks = list.filter((m) => { const b = /^\d{6}$/.test(m.symbol) ? boardOf(m.symbol) : null; return b !== null && b !== "bse"; });
-  if (other.length) gaps.push(`港股 / 美股 ${other.slice(0, 8).map(label).join("、")}${other.length > 8 ? ` 等 ${other.length} 只` : ""}:不适用 A 股的异常波动标准`);
-  if (funds.length) gaps.push(`基金 / 债券 ${funds.slice(0, 8).map(label).join("、")}${funds.length > 8 ? ` 等 ${funds.length} 只` : ""}:不适用股票的异常波动标准,没算`);
-  if (bShares.length) gaps.push(`${bShares.map(label).join("、")}:B 股或无法识别的代码,没算`);
-  if (bse.length) gaps.push(`北交所 ${bse.map(label).join("、")}:腾讯 K 线不支持北交所、北证50 也取不到,没算(标准是 3 日 ±40%)`);
-  if (stocks.length > ABN_MAX) { gaps.push(`只算了前 ${ABN_MAX} 只 A 股,另有 ${stocks.length - ABN_MAX} 只没算`); stocks = stocks.slice(0, ABN_MAX); }
-  if (stocks.some((m) => { const b = boardOf(m.symbol); return b === "sh_main" || b === "sz_main"; })) {
-    gaps.push("沪深主板「换手率放大 30 倍且累计换手 20%」这一条没算:日 K 里没有换手率");
-  }
-
-  const fetchedAt: string[] = [];
-  let cached = false;
-  const kline = async (code: string): Promise<{ bars: Bar[]; note: string }> => {
-    try {
-      const r = await fetchEndpoint(ctx, { endpoint: "tx_kline", symbol: code, args: { count: code.length > 6 ? INDEX_COUNT : KLINE_COUNT }, consistency, signal });
-      const env = r.envelope as Env;
-      if (env?.status === "failed") return { bars: [], note: failedNote(env) };
-      fetchedAt.push(r.fetched_at);
-      cached ||= r.cached;
-      return { bars: klineBars(ctx, env, r.out_dir), note: "" };
-    } catch (e) {
-      if (signal.aborted) throw e;
-      return { bars: [], note: e instanceof Error ? e.message.slice(0, 60) : "" };
-    }
-  };
-
-  const boards = [...new Set(stocks.map((m) => boardOf(m.symbol)!))];
-  const indexBars = new Map<Board, { bars: Bar[]; note: string }>();
-  await pool(boards, CONCURRENCY, async (b) => { indexBars.set(b, await kline(BOARD_RULES[b].index.code)); });
-  for (const b of boards) {
-    const got = indexBars.get(b)!;
-    if (!got.bars.length) gaps.push(`${BOARD_RULES[b].index.label}没取到${got.note ? `(${got.note})` : ""},${BOARD_RULES[b].label}的都没算`);
-  }
-
-  // 台账里没写名字的用一次批量行情补
-  const nameless = stocks.filter((m) => !m.name);
-  if (nameless.length) {
-    const r = await fetchEndpoint(ctx, { endpoint: "tx_quotes_batch", args: { codes: nameless.slice(0, 50).map((m) => quoteCodeOf(m.symbol)) }, signal }).catch(() => undefined);
-    const names = r ? quoteNames(r.envelope) : new Map<string, string>();
-    for (const m of nameless) m.name = names.get(m.symbol) ?? "";
-  }
-
-  const failed: string[] = [];
-  const reasons = new Set<string>();
-  const rows = await pool(stocks, CONCURRENCY, async (m): Promise<AbnormalRow> => {
-    const board = boardOf(m.symbol)!;
-    const rule = BOARD_RULES[board];
-    const base = { symbol: m.symbol, name: m.name, board, board_label: rule.label, index_label: rule.index.label };
-    const idx = indexBars.get(board)!;
-    if (!idx.bars.length) return { ...base, result: null, skipped: `${rule.index.label}没取到` };
-    if (/退$|^退市/.test(m.name.replace(/\s/g, ""))) return { ...base, result: null, skipped: "退市整理期不纳入计算" };
-    const got = await kline(m.symbol);
-    if (!got.bars.length) { failed.push(m.symbol); if (got.note) reasons.add(got.note); return { ...base, result: null, skipped: "日 K 没取到" }; }
-    // 拿到的根数比要的少、又晚于指数开头 ⇒ 第一根是上市首日(也可能是长期停牌后复牌,一并按上市处理并写明)
-    const listedInRange = got.bars.length < KLINE_COUNT && got.bars[0]!.date > (idx.bars[0]?.date ?? "");
-    const res = proximity(got.bars, idx.bars, rule, { listedInRange });
-    if ("error" in res) return { ...base, result: null, skipped: res.error };
-    return { ...base, result: res, skipped: null };
-  });
-  if (signal.aborted) throw signal.reason ?? new Error("aborted");
-  if (failed.length) gaps.push(`日 K 没取到 ${failed.length} 只${reasons.size ? `(${[...reasons].join(";")})` : ""}`);
-
-  const asOf = rows.map((r) => r.result?.as_of ?? "").filter(Boolean).sort().pop() ?? null;
-  const clock = localClock(now, SCHEDULE_TZ);
-  const intraday = asOf === clock.day && clock.hm < "15:00";
-  const stale = rows.filter((r) => r.result && asOf && r.result.as_of < asOf);
-  if (stale.length) gaps.push(`${stale.map((r) => label(r)).slice(0, 8).join("、")}的最新日 K 早于 ${asOf}(可能停牌),按它自己的最后一个交易日算`);
-  fetchedAt.sort();
+  void ctx; void signal;
   return {
-    rows,
-    rules: boards.map((b) => { const r = BOARD_RULES[b]; return { board: b, label: r.label, index: r.index.label, abn: r.abn, count: r.count, sev10: r.sev10, sev30: r.sev30 }; }),
-    as_of: asOf,
-    intraday,
-    fetched_at: fetchedAt[0] ?? null,
-    cached,
+    rows: [], rules: [], as_of: null, intraday: false, fetched_at: null, cached: false,
     generated_at: now.toISOString(),
-    gaps,
+    gaps: ["A 股异常波动（交易所偏离标准）不在这套工作台里"],
     source: RULE_SOURCE,
   };
 }
+
 
 // ---------------------------------------------------------------- 提醒
 

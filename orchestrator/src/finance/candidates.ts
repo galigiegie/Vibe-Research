@@ -21,16 +21,8 @@ import { isCnFundOrBond } from "./events.ts";
 import { heldFromLedger } from "./holdings.ts";
 import { failedNote, pool, quoteCodeOf, rowsOf, symbolOfQuoteKey } from "./schedule.ts";
 
-export const INDEX_UNIVERSES = [
-  { id: "hs300", code: "000300", provider: "csi", label: "沪深300" },
-  { id: "a500", code: "000510", provider: "csi", label: "中证A500" },
-  { id: "zz500", code: "000905", provider: "csi", label: "中证500" },
-  { id: "zz1000", code: "000852", provider: "csi", label: "中证1000" },
-  { id: "zz2000", code: "932000", provider: "csi", label: "中证2000" },
-  { id: "sz50", code: "000016", provider: "csi", label: "上证50" },
-  { id: "kc50", code: "000688", provider: "csi", label: "科创50" },
-  { id: "cyb", code: "399006", provider: "cni", label: "创业板指" },
-] as const;
+/** 中证 / 国证成分不再作为候选范围。解析函数仍留给离线测试。 */
+export const INDEX_UNIVERSES: { id: string; code: string; provider: "csi" | "cni"; label: string }[] = [];
 const LEDGER_UNIVERSES = [{ id: "watch", label: "我的自选" }, { id: "position", label: "我的持仓" }] as const;
 export const UNIVERSES: { id: string; label: string }[] = [...LEDGER_UNIVERSES, ...INDEX_UNIVERSES].map((u) => ({ id: u.id, label: u.label }));
 
@@ -249,11 +241,9 @@ export async function candidatePool(ctx: ServiceContext, query: Record<string, s
     const listed = uid === "position" ? (() => { const s = ledgerSnapshot(ctx); return heldFromLedger(s.records, s.issues); })() : (ledgerList(ctx)[uid] ?? []).map((r) => ({ symbol: str(r.symbol), name: str(r.name) }));
     const all = uniqSorted(listed.filter((m) => m.symbol));
     const funds = all.filter((m) => /^\d{6}$/.test(m.symbol) && isCnFundOrBond(m.symbol));
-    const other = all.filter((m) => !/^\d{6}$/.test(m.symbol));
-    members = all.filter((m) => /^\d{6}$/.test(m.symbol) && !isCnFundOrBond(m.symbol));
+    members = all.filter((m) => !(/^\d{6}$/.test(m.symbol) && isCnFundOrBond(m.symbol)));
     const label = (m: { symbol: string; name: string }) => (m.name ? `${m.name} ${m.symbol}` : m.symbol);
     if (funds.length) gaps.push(`基金 / 债券 ${funds.map(label).join("、")}:没有市盈率这类指标,没核对`);
-    if (other.length) gaps.push(`港股 / 美股 ${other.map(label).join("、")}:候选池暂只支持 A 股,没核对`);
   }
   members = uniqSorted(members);
 

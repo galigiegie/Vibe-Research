@@ -53,10 +53,10 @@ test("对话工具的来源:取数写端点名、实际来源、取数时间和�
   const tools = assistantTools(serviceContext({ repoRoot: repo }), { provider: "cli-claude", model: "", apiKey: "" });
   const by = (n: string) => tools.find((t) => t.name === n)!;
   const cite = (n: string, args: unknown, result?: unknown) => cleanCite(by(n).cite!(by(n).schema.parse(args) as never, result));
-  assert.deepEqual(cite("fetch_endpoint", { endpoint: "fetch_announcements", symbol: "300308" }, {
-    cached: true, envelope: { symbol: "300308", status: "partial", used_sources: ["eastmoney"], primary_source: "szse", fetched_at: "2026-10-08T15:02:00+08:00", evidence: [{}, {}, {}] },
-  }), { label: "公告标题", target: "300308", sources: ["eastmoney"], as_of: "2026-10-08T15:02:00+08:00", count: 3, partial: true, cached: true });
-  assert.deepEqual(cite("fetch_endpoint", { endpoint: "fetch_announcements", symbol: "300308" }), { label: "公告标题", target: "300308", sources: ["szse", "eastmoney"] });
+  assert.deepEqual(cite("fetch_endpoint", { endpoint: "global_quote_ref", symbol: "AAPL" }, {
+    cached: true, envelope: { symbol: "AAPL", status: "partial", used_sources: ["tencent"], primary_source: "tencent", fetched_at: "2026-10-08T15:02:00+08:00", evidence: [{}, {}, {}] },
+  }), { label: "港美股报价 + 基准指数", target: "AAPL", sources: ["tencent"], as_of: "2026-10-08T15:02:00+08:00", count: 3, partial: true, cached: true });
+  assert.deepEqual(cite("fetch_endpoint", { endpoint: "global_quote_ref", symbol: "AAPL" }), { label: "港美股报价 + 基准指数", target: "AAPL", sources: ["tencent"] });
   assert.deepEqual(cite("fetch_endpoint", { endpoint: "no_such" }, { envelope: { primary_source: "tencent", symbol: "AAPL" } }), { label: "no_such", target: "AAPL", sources: ["tencent"] });
   assert.deepEqual(cite("search_web", { query: "800G 光模块" }, { results: [{ title: "T", url: "https://a.example/x" }, { title: "坏", url: "file:///etc/passwd" }] }),
     { label: "联网搜索", target: "800G 光模块", count: 2, links: [{ title: "T", url: "https://a.example/x" }] });

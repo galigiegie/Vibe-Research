@@ -225,7 +225,7 @@ def test_registry_endpoints_and_tag_table():
     other = [e["id"] for e in reg["endpoints"] if e.get("industry_tags") and e.get("layer") != "13 产业温度计"]
     for i in other:
         assert all(t in tags for t in eps[i]["industry_tags"]), f"{i} 借用了不存在的产业标签"
-    assert set(tags["ai_compute"]["thermometers"]) == {"tw_monthly_revenue", "gpu_rent_thermometer", "cn_commodity_futures"}
+    assert set(tags["ai_compute"]["thermometers"]) == {"tw_monthly_revenue", "gpu_rent_thermometer"}
     assert "折旧参考线" in tags["ai_compute"]["guard"] and "采购价" in tags["ai_compute"]["guard"]
     assert set(tags["storage_memory"]["thermometers"]) == {"dram_spot_thermo"}
     assert "不是 HBM 价格" in tags["storage_memory"]["guard"] and "社区" in tags["storage_memory"]["guard"]

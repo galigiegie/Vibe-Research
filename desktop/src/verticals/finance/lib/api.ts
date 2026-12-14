@@ -254,7 +254,6 @@ const env = async (endpoint: string, opts: { symbol?: string; args?: Record<stri
 
 /** 换算单位。**null 进 null 出** —— 直接写 `x * k` 会把"没有"变成 0，页面就显示成「0.00 亿」 */
 const mul = (v: number | null, k: number): number | null => (v === null ? null : v * k);
-const subtract = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a - b);
 /* ---------- 行情 / 估值 ---------- */
 
 async function quoteMap(codes: string[], refresh = false): Promise<Record<string, Quote>> {
@@ -702,29 +701,10 @@ async function importTradesTo(rows: Record<string, unknown>[], method: CostMetho
 }
 
 /* ---------- 指数（每日复盘、首页顶上那一条共用） ---------- */
-const CN_INDEX_SPECS = [["sh000001", "上证指数"], ["sh000300", "沪深300"], ["sz399001", "深证成指"], ["sz399006", "创业板指"]] as const;
-const CN_INDEX_CODES: string[] = CN_INDEX_SPECS.map(([code]) => code);
 const GLOBAL_INDEX_SPECS = [
   ["usDJI", "道琼斯", "美股"], ["usIXIC", "纳斯达克综合", "美股"],
   ["hkHSI", "恒生指数", "港股"], ["hkHSTECH", "恒生科技", "港股"],
 ] as const;
-
-/** 首页那一条用：四个 A 股指数固定占位，哪个没取到就显示「—」并写明，不悄悄少一格 */
-function cnIndexTiles(e: Envelope): (IndexQuote & { note?: string })[] {
-  const byKey = new Map(rows(e).map((r) => [r.key, r]));
-  return CN_INDEX_SPECS.map(([code, fallback]) => {
-    const row = byKey.get(code);
-    const value = num(row?.fields.price);
-    const price = value !== null && value > 0 ? value : null;
-    return {
-      name: str(row?.fields.security_name) || fallback,
-      price,
-      change_pct: price === null ? null : num(row?.fields.change_pct),
-      change_amt: price === null ? null : subtract(price, num(row?.fields.last_close)),
-      ...(price === null ? { note: "本次未取得该指数报价" } : {}),
-    };
-  });
-}
 
 function globalIndexRows(e: Envelope): GlobalIndex[] {
   const byKey = new Map(rows(e).map((r) => [r.key, r]));
@@ -748,14 +728,11 @@ export const api = {
   announcements: announcementsOf,
   news: newsOf,
 
-  /** 首页顶上那一条：A 股四大指数 + 全球四个指数，**一次请求**取齐（首页要反复刷新，别拆成两次） */
-  marketStrip: async (refresh = false): Promise<{ cn: (IndexQuote & { note?: string })[]; global: GlobalIndex[] }> => {
-    const e = await env("tx_quotes_batch", { args: { codes: [...CN_INDEX_CODES, ...GLOBAL_INDEX_SPECS.map(([key]) => key)] }, refresh });
-    const cn = cnIndexTiles(e);
-    const global = globalIndexRows(e);
-    // 八个一个都没取到：报错让页面说「没取到」，而不是八格「—」看着像正常
-    if (![...cn, ...global].some((x) => x.price !== null)) throw new Error("指数未取得可用数据，请稍后刷新；不代表市场没有变化。");
-    return { cn, global };
+  /** 首页顶上那一条：美股道指纳指 + 港股恒生与恒生科技 */
+  marketStrip: async (refresh = false): Promise<{ global: GlobalIndex[] }> => {
+    const global = globalIndexRows(await env("tx_quotes_batch", { args: { codes: GLOBAL_INDEX_SPECS.map(([key]) => key) }, refresh }));
+    if (!global.some((r) => r.price !== null)) throw new Error("指数未取得可用数据，请稍后刷新；不代表市场没有变化。");
+    return { global };
   },
 
   macroProbability: macroProbabilityOf,

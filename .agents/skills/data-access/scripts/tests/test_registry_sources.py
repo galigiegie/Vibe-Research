@@ -53,18 +53,9 @@ def test_all_modules_functions_and_mappers_importable():
 
 
 def test_legacy_stage_plan_matches_phase0():
-    """legacy 8 脚本的阶段计划必须与 Phase 0 的 STAGE_SCRIPTS 一致(TS 侧从注册表读取,行为不变)。"""
+    """A 股 Phase 0 的 legacy 脚本不再留在注册表里。没有注册表时编排器仍用内置清单作兜底。"""
     reg = load_reg()
-    plan: dict = {}
-    for e in reg["endpoints"]:
-        for st, lvl in e["stages"].items():
-            if e["module"] == "legacy":
-                plan.setdefault(st, {"required": [], "optional": []})[lvl].append(e["id"])
-    assert plan["profile"]["required"] == ["fetch_profile", "fetch_quote", "fetch_trade_calendar"]
-    assert plan["financials"]["required"] == ["fetch_financials"]
-    assert plan["estimates"]["required"] == ["fetch_estimates"]
-    assert plan["valuation"]["optional"] == ["fetch_pe_history"]
-    assert plan["risk"]["optional"] == ["fetch_announcements", "fetch_kline"]
+    assert [e["id"] for e in reg["endpoints"] if e["module"] == "legacy"] == []
 
 
 def _ctx(**kw):

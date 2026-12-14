@@ -182,133 +182,17 @@ test("视图已注册;symbol 写法不对、refresh 不是 1 → bad_query,什�
   } finally { cleanup(ctx); }
 });
 
-test("A 股:下一期预约日(改过期)、FY 一致预期与分歧、下一期业绩预告、过去几次的反应日涨跌与预告偏差;再开用缓存,重新取全部重取", async () => {
+test("A 股代码不再取预约披露和一致预期", async () => {
   const ctx = fakeCtx();
   try {
     ctx.setCfg(CN_CFG);
     const r = await run(ctx, { symbol: "600519" }, CN_NOW);
-    assert.deepEqual(r.gaps, []);
     assert.equal(r.market, "CN");
-    assert.deepEqual(r.upcoming, { period: "2026-09-30", label: "2026年三季报", date: "2026-10-24", days: 16, note: "东财预约披露日,公司可以改期,以交易所公告为准;首次预约 2026-10-20,已改期" });
-    assert.equal(r.consensus?.label, "FY2026 全年每股收益一致预期(全年的,不是这一季的)");
-    assert.deepEqual([r.consensus?.mean, r.consensus?.low, r.consensus?.high, r.consensus?.count, r.consensus?.unit], [67.16, 64.7, 70.97, 46, "元/股"]);
-    near(r.consensus?.dispersion?.value, 70.97 / 64.7);
-    assert.equal(r.consensus?.dispersion?.display, "1.10 倍");
-    assert.deepEqual(r.forecast, { period: "2026-09-30", notice_date: "2026-10-05", type: "略增", lower: 1.5e10, upper: 1.6e10, change_lower: 5, change_upper: 12 });
-
-    assert.deepEqual(r.history.map((h) => [h.id, h.published, h.timing, h.reaction_day, h.merged, h.move?.display]), [
-      ["2026年半年报", "2026-08-15", "before_open", "2026-08-17", [], "-5.00%"],
-      ["2026年一季报", "2026-04-25", "before_open", "2026-04-27", ["2025年年报"], "6.00%"],
-      ["2025年年报", "2026-04-25", "before_open", "2026-04-27", ["2026年一季报"], "6.00%"],
-      ["2025年三季报", "2025-10-25", "before_open", "2025-10-27", [], "-2.00%"],
-      ["2025年半年报", "2025-08-09", "before_open", "2025-08-11", [], "4.00%"],
-    ]);
-    // 只有 2026 半年报有业绩预告:实际 130 亿 vs 预告 100–120 亿,中点 110 亿
-    const s = r.history[0]!.surprise!;
-    assert.deepEqual([s.basis, s.actual, s.estimate, s.low, s.high, s.position_label, s.unit, s.display], ["forecast", 1.3e10, 1.1e10, 1e10, 1.2e10, "高于区间上限", "元", "18.18%"]);
-    assert.ok(r.history.slice(1).every((h) => h.surprise === null));
-    // 最近一次 −5%,此前三次(合并算一次)平均绝对涨跌 (6 + 2 + 4) / 3 = 4%,是平均的 1.25 倍
-    near(r.reaction?.mean_abs.value, 0.04);
-    assert.deepEqual([r.reaction?.mean_abs.display, r.reaction?.prior_n, r.reaction?.lookback, r.reaction?.latest_vs_mean.display, r.reaction?.latest_id], ["4.00%", 3, 4, "1.25 倍", "2026年半年报"]);
-    assert.equal(r.intraday, false);
-    assert.equal(r.cached, false);
-    assert.ok(r.fetched_at);
-    assert.equal(complianceGate(JSON.stringify(r)).ok, true);
-
-    const c1 = ctx.calls();
-    assert.deepEqual(c1.map((c) => c.ep).sort(), ["earnings_forecast", "fetch_estimates", "fetch_financials", "next_disclosure", "tx_kline"]);
-    assert.deepEqual(c1.find((c) => c.ep === "tx_kline")?.args, { count: 500 });
-    const r2 = await run(ctx, { symbol: "600519" }, CN_NOW);
-    assert.equal(ctx.calls().length, 5, "再开一次全用缓存");
-    assert.equal(r2.cached, true);
-    assert.deepEqual(r2.history, r.history);
-    assert.equal((await run(ctx, { symbol: "600519" }, "2026-10-08T03:00:00Z")).intraday, false, "北京 11:00 盘中,但最近一次的反应日是 08-17");
-    await run(ctx, { symbol: "600519", refresh: "1" }, CN_NOW);
-    assert.deepEqual(ctx.calls().slice(5).map((c) => c.ep).sort(), c1.map((c) => c.ep).sort(), "重新取:五个都重取");
+    assert.deepEqual(r.upcoming, null);
+    assert.ok(r.gaps.some((g) => g.includes("不在这套工作台里")), r.gaps.join("\n"));
+    assert.deepEqual(ctx.calls(), []);
   } finally { cleanup(ctx); }
 });
-
-test("A 股:没有业绩预告就不取季报;预约日已过还没披露要写出来;反应日是今天、还没收盘 → intraday", async () => {
-  const ctx = fakeCtx();
-  try {
-    ctx.setCfg({
-      ...CN_CFG,
-      fc: [],
-      disc: [appoint("2026年 三季报", "2026-09-30", null, { APPOINT_PUBLISH_DATE: "2026-10-07 00:00:00", FIRST_APPOINT_DATE: "2026-10-07 00:00:00" }), ...CN_CFG.disc.slice(1)],
-      klines: { "600519": [...CN_CFG.klines["600519"], ["2026-10-09", 180]] },
-    });
-    // 让最近一次的反应日落在「今天」:把 2026 半年报的披露日改到 10-09
-    const cfg = JSON.parse(fs.readFileSync(path.join(ctx.repoRoot, "cfg.json"), "utf8"));
-    cfg.disc[1] = appoint("2026年 半年报", "2026-06-30", "2026-10-09");
-    ctx.setCfg(cfg);
-    const r = await run(ctx, { symbol: "600519" }, "2026-10-09T03:00:00Z");  // 北京 11:00,盘中
-    assert.deepEqual(r.gaps, []);
-    assert.equal(r.forecast, null);
-    assert.ok(!ctx.calls().some((c) => c.ep === "fetch_financials"), "没有预告就不取季报");
-    assert.equal(r.upcoming?.days, -2);
-    assert.match(r.upcoming!.note, /预约日已过,还没看到实际披露/);
-    assert.doesNotMatch(r.upcoming!.note, /已改期|改过/, "首次预约和现在一样、没有改期记录");
-    assert.deepEqual([r.history[0]!.reaction_day, r.history[0]!.move?.display], ["2026-10-09", "-5.76%"]);
-    assert.equal(r.intraday, true);
-    assert.ok(r.history.every((h) => h.surprise === null));
-    assert.equal((await run(ctx, { symbol: "600519" }, "2026-10-09T07:00:00Z")).intraday, false, "北京 15:00 已收盘");
-  } finally { cleanup(ctx); }
-});
-
-test("A 股:取不到的照实写进缺口,不编数;北交所不取日 K;发了财报但日 K 还没到 → 反应待定", async () => {
-  const ctx = fakeCtx();
-  try {
-    ctx.setCfg({ ...CN_CFG, fail: ["next_disclosure", "fetch_estimates"] });
-    const r = await run(ctx, { symbol: "600519" }, CN_NOW);
-    assert.deepEqual(r.gaps, ["预约披露日没取到(fake HTTP 502)", "一致预期没取到(fake HTTP 502)"]);
-    assert.deepEqual([r.upcoming, r.consensus, r.forecast, r.history, r.reaction], [null, null, null, [], null]);
-    assert.ok(!ctx.calls().some((c) => c.ep === "fetch_financials"));
-
-    const b = fakeCtx();
-    try {
-      b.setCfg({ ...CN_CFG, klines: {} });
-      const rb = await run(b, { symbol: "920001" }, CN_NOW);
-      assert.ok(!b.calls().some((c) => c.ep === "tx_kline"), "北交所不取腾讯日 K");
-      assert.deepEqual(rb.gaps, ["北交所:腾讯日 K 不支持,财报后的涨跌没算"]);
-      assert.equal(rb.reaction, null);
-      assert.ok(rb.history.length === 5 && rb.history.every((h) => h.move === null && h.reaction_day === null));
-      assert.equal(rb.history[0]!.surprise?.display, "18.18%", "偏差照算");
-    } finally { cleanup(b); }
-
-    const p = fakeCtx();
-    try {
-      const cfg = structuredClone(CN_CFG) as typeof CN_CFG;
-      cfg.disc[0] = appoint("2026年 三季报", "2026-09-30", "2026-10-09");
-      cfg.disc.unshift(appoint("2026年 年报", "2026-12-31", null, { APPOINT_PUBLISH_DATE: "2027-03-28 00:00:00" }));
-      p.setCfg(cfg);
-      const rp = await run(p, { symbol: "600519" }, "2027-01-10T08:00:00Z");
-      assert.deepEqual([rp.upcoming?.label, rp.upcoming?.date], ["2026年年报", "2027-03-28"]);
-      assert.deepEqual([rp.history[0]!.id, rp.history[0]!.pending, rp.history[0]!.move?.status, rp.history[0]!.reaction_day], ["2026年三季报", true, "not_meaningful", null]);
-      assert.equal(rp.reaction?.latest_vs_mean.status, "not_meaningful");
-      assert.equal(rp.reaction?.mean_abs.display, "4.25%", "平均照算(此前四次:5 6 2 4)");
-      assert.deepEqual([rp.consensus?.label.slice(0, 6), rp.consensus?.mean], ["FY2026", 67.16], "已经 2027 年 1 月,但下一期是 2026 年报 → 还是 FY2026");
-    } finally { cleanup(p); }
-
-    // 下一期预约日还没公布:按已披露的最新一期推 FY,不用今天的年份(审查 R3-3)
-    const q = fakeCtx();
-    try {
-      const cfg = structuredClone(CN_CFG) as typeof CN_CFG;
-      cfg.disc = cfg.disc.filter((a) => a.REPORT_DATE !== "2026-12-31 00:00:00");
-      cfg.disc[0] = appoint("2026年 三季报", "2026-09-30", "2026-10-09");
-      q.setCfg(cfg);
-      const rq = await run(q, { symbol: "600519" }, "2027-01-10T08:00:00Z");
-      assert.equal(rq.upcoming, null);
-      assert.ok(rq.gaps.includes("下一期的预约披露日还没公布"), rq.gaps.join("|"));
-      assert.deepEqual([rq.consensus?.label.slice(0, 6), rq.consensus?.mean], ["FY2026", 67.16], "最新一期是 2026 三季报 → FY2026,不是今天的 2027");
-      cfg.disc.unshift(appoint("2026年 年报", "2026-12-31", "2027-03-20"));
-      q.setCfg(cfg);
-      const ry = await run(q, { symbol: "600519", refresh: "1" }, "2027-03-25T08:00:00Z");
-      assert.deepEqual([ry.upcoming, ry.consensus?.label.slice(0, 6), ry.consensus?.mean], [null, "FY2027", 75], "年报出了 → 下一年");
-    } finally { cleanup(q); }
-  } finally { cleanup(ctx); }
-});
-
-// ---------------------------------------------------------------- 美股 / 港股
 
 const yq = (id: string, end: string, actual: number | null, estimate: number | null, reported: number | null) => ({
   date: id, periodEndDate: { fmt: end }, actual: actual === null ? {} : { raw: actual }, estimate: estimate === null ? {} : { raw: estimate },
@@ -317,10 +201,10 @@ const yq = (id: string, end: string, actual: number | null, estimate: number | n
 const US_YAHOO = { quoteSummary: { result: [{
   earnings: { earningsChart: {
     quarterly: [
-      yq("3Q2025", "2025-09-30", 1.85, 1.77, et("2025-10-30T16:30:00")),        // 盘后 → 10-31
-      yq("4Q2025", "2025-12-31", 2.84, 2.67, et("2026-01-29T16:30:00", false)), // 盘后 → 01-30
-      yq("1Q2026", "2026-03-31", 2.01, 2.01, et("2026-04-30T07:00:00")),        // 盘前 → 04-30
-      yq("2Q2026", "2026-06-30", 2.02, null, et("2026-07-30T00:00:00")),        // 时刻不明
+      yq("3Q2025", "2025-09-30", 1.85, 1.77, et("2025-10-30T16:30:00")),
+      yq("4Q2025", "2025-12-31", 2.84, 2.67, et("2026-01-29T16:30:00", false)),
+      yq("1Q2026", "2026-03-31", 2.01, 2.01, et("2026-04-30T07:00:00")),
+      yq("2Q2026", "2026-06-30", 2.02, null, et("2026-07-30T00:00:00")),
     ],
     earningsDate: [{ raw: et("2026-10-29T07:00:00"), fmt: "2026-10-29" }], isEarningsDateEstimate: true,
     currentCalendarQuarter: "3Q2026", currentPeriodEndDate: { fmt: "2026-09-30" },

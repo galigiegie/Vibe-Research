@@ -94,27 +94,15 @@ test("🔴 自选超过 50 只:行情每 50 只一批取,结果合并;一批失�
   } finally { ctx.done(); }
 });
 
-test("🔴 公告取数失败不推进检查起点:恢复后补提醒一次,之后不再重复(审计第三轮 B6)", async () => {
+test("自选变化只报涨跌,不再查 A 股公告", async () => {
   const ctx = fakeCtx();
   try {
-    ledgerUpsert(ctx, { kind: "watch", record: { symbol: "600519", name: "贵州茅台" } });
+    ledgerUpsert(ctx, { kind: "watch", record: { symbol: "AAPL", name: "苹果" } });
     ctx.setCfg({ day: "2026-10-12" });
-    let r = await runOn(ctx, "2026-10-12", undefined);
-    assert.deepEqual(r.state, { since: "2026-10-12", seen: { "600519": [] }, behind: {} });
-    // 13 日接口报失败、14 日取数器直接崩掉:两种都不推进起点
-    for (const day of ["2026-10-13", "2026-10-14"]) {
-      ctx.setCfg(day === "2026-10-13" ? { day, ann_fail: ["600519"] } : { day, ann_crash: ["600519"] });
-      r = await runOn(ctx, day, r.state);
-      assert.match(r.messages[0]!.lines.join("\n"), /公告没取到:贵州茅台 600519/);
-      assert.deepEqual((r.state as { behind: unknown }).behind, { "600519": "2026-10-12" }, `${day}:起点停在最后一次查成功那天`);
-    }
-    ctx.setCfg({ day: "2026-10-15", ann: { "600519": [["2026-10-13", "贵州茅台:关于回购股份的公告"]] } });
-    r = await runOn(ctx, "2026-10-15", r.state);
-    const t = r.messages[0]!.lines.join("\n");
-    assert.match(t, /新公告 1 条:\n贵州茅台 600519 2026-10-13 关于回购股份的公告/, t);
-    assert.deepEqual((r.state as { behind: unknown }).behind, {});
-    ctx.setCfg({ day: "2026-10-16", ann: { "600519": [["2026-10-13", "贵州茅台:关于回购股份的公告"]] } });
-    r = await runOn(ctx, "2026-10-16", r.state);
-    assert.match(r.messages[0]!.lines.join("\n"), /已查的 1 只 A 股没有新公告/, "提醒过的不再提醒");
+    const r = await runOn(ctx, "2026-10-12", undefined);
+    const text = r.messages[0]!.lines.join("\n");
+    assert.match(text, /苹果 AAPL/);
+    assert.doesNotMatch(text, /公告/);
+    assert.equal(ctx.calls().some((c) => c.ep === "fetch_announcements"), false);
   } finally { ctx.done(); }
 });

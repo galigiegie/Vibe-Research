@@ -106,6 +106,10 @@ def test_invalid_size_fails_before_network(monkeypatch, size):
 def test_real_fetch_entry_status_and_persisted_evidence(monkeypatch, tmp_path, capsys,
                                                        responses, expected_exit, expected_status):
     import fetch_endpoint
+    reg_path = Path(__file__).resolve().parents[5] / "datasources" / "registry.json"
+    ids = {e["id"] for e in json.loads(reg_path.read_text(encoding="utf-8"))["endpoints"]}
+    if "em_stock_news" not in ids:
+        pytest.skip("em_stock_news 已从注册表移除")
 
     install_responses(monkeypatch, responses)
     monkeypatch.setattr(sys, "argv", ["fetch_endpoint.py", "--endpoint", "em_stock_news", "--symbol", "600519",

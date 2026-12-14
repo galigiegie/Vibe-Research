@@ -85,6 +85,7 @@ READERS = [
 @pytest.mark.parametrize("read", READERS)
 def test_network_error_on_next_page_is_not_a_complete_series(read, monkeypatch):
     """满页 2000 行后取下一页时网络异常：SDK 的 send_msg 打印后返回 None，next() 返回 False、error_code 还是 "0"。"""
+    pytest.importorskip("baostock")
     from baostock.common import context
     rs = _sdk_rs(2000)
     monkeypatch.setattr(context, "default_socket", _ResetSocket(), raising=False)
@@ -95,6 +96,7 @@ def test_network_error_on_next_page_is_not_a_complete_series(read, monkeypatch):
 @pytest.mark.parametrize("read", READERS)
 def test_full_page_followed_by_an_empty_page_is_complete(read, monkeypatch):
     """正好 2000 行时 SDK 也会去取第二页；服务端回空页 ⇒ rs.data 变成 []，是读完了，不能误报。"""
+    pytest.importorskip("baostock")
     import baostock.util.socketutil as sock
     from baostock.common import contants as cons
     from baostock.data.messageheader import to_message_header
