@@ -99,7 +99,7 @@ The sidebar has 8 primary sections; those with several pages fold them into a se
 <tr><td nowrap>Research tools</td><td nowrap>Candidate pool</td><td>Check your watchlist or holdings against conditions you set; each condition shows met, not met, or missing data; listed by code, not ranked</td></tr>
 <tr><td nowrap>My stocks</td><td nowrap>Watchlist and holdings</td><td>Two tabs. <strong>Watchlist</strong>: add companies in bulk by name, pinyin, or symbol, refresh quotes, and keep tracking them; US symbols; stocks you hold are marked. <strong>Holdings</strong>: keep a transaction ledger, see positions, P&amp;L, and returns alongside quotes, run a portfolio checkup, and replay past drawdowns; this is not an order-entry tool. Click a stock name to open it in Company deep dive</td></tr>
 <tr><td nowrap>My stocks</td><td nowrap>Event calendar</td><td>Upcoming US earnings dates for your watchlist and holdings, on one timeline with your ledger's verdict and review dates; every entry names its source</td></tr>
-<tr><td nowrap>My stocks</td><td nowrap>Reminders</td><td>On US trading days, watchlist changes and criteria that have come due land in an inbox; optionally pushed to system notifications or Feishu / WeCom / DingTalk group bots</td></tr>
+<tr><td nowrap>My stocks</td><td nowrap>Reminders</td><td>On US trading days, watchlist changes and criteria that have come due land in an inbox; optionally pushed to system notifications or Telegram</td></tr>
 <tr><td nowrap>Library</td><td nowrap>My reports</td><td>Import, read, and search your own documents; ask questions and check the source text</td></tr>
 <tr><td nowrap>Library</td><td nowrap>Research records</td><td>Revisit, search, and manage research, backtest, and debate reports by date</td></tr>
 <tr><td nowrap>Connect AI</td><td nowrap>—</td><td>Choose a subscription or model API; once tested, it is shared across the product; pinned to the bottom of the sidebar</td></tr>
@@ -212,7 +212,7 @@ While the app is running, two messages are put together on US trading days and l
 
 Facts only, no buy or sell suggestions; a block that could not be fetched says so instead of showing 0. Times are Beijing time and can be changed or turned off. Weekends and holidays are skipped; if the trading calendar cannot be fetched, nothing runs that day and the inbox says why. Nothing runs while the computer is off or the app is closed; when you open it later the same day, any task past its time runs once.
 
-Pushes are optional: system notifications (macOS, Linux) and Feishu, WeCom, or DingTalk group bots. Messages go to the inbox either way. Bot URLs and secrets stay on your computer, and the page only shows them masked. You can set quiet hours (inbox only, no pushes); the same message is pushed at most once in 24 hours.
+Pushes are optional: system notifications (macOS, Linux) and a Telegram bot. Messages go to the inbox either way. The bot token stays on your computer, and the page only shows it masked. You can set quiet hours (inbox only, no pushes); the same message is pushed at most once in 24 hours. Feishu, WeCom, and DingTalk channels saved by an older version are removed when you open Reminders; every other setting is kept.
 
 ### Event calendar
 
